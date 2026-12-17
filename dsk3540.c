@@ -11,11 +11,12 @@
 /*                                                                   */
 /* Supports IBM Diskette 1 (3740/3540 Basic Data Exchange) geometry: */
 /*   77 tracks (0..76) x 26 sectors (1..26) x 128 bytes = 256,256 B  */
-/*   - Raw 256 KB .img files (+ optional .ddam sidecar for deleted   */
-/*     data address marks)                                           */
+/*   - Single-file H3540DSK (.d3540) container holding header,       */
+/*     per-sector DDAM/metadata flags, and 256 KB sector data        */
+/*   - Transparent backward compatibility with plain 256 KB .img     */
 /*   - Up to 20 stacked diskette images in the autoloader hopper     */
 /*   - Optional 'init=VOLSER' blank Diskette 1 VOL1/HDR1 formatter   */
-/*   - Optional 'ro' write-protect and 'debug' CCW trace logging     */
+/*   - Optional 'ro' write-protect, 'raw', and 'debug' CCW tracing   */
 /*-------------------------------------------------------------------*/
 
 #include "hstdinc.h"
@@ -55,6 +56,7 @@ static PARSER dsk3540_ptab[] =
 {
     { "ro",     NULL            },
     { "rw",     NULL            },
+    { "raw",    NULL            },
     { "debug",  NULL            },
     { "init",   PARSER_STR_TYPE },
     { NULL,     NULL            }
@@ -64,6 +66,7 @@ enum
 {
     DSK3540_KW_RO = 1,
     DSK3540_KW_RW,
+    DSK3540_KW_RAW,
     DSK3540_KW_DEBUG,
     DSK3540_KW_INIT
 };
@@ -186,22 +189,19 @@ static void dsk3540_format_blank_diskette( DSK3540_CTX *ctx,
         sec7[4 + i] = host_to_guest( (BYTE)vbuf[i] );
     sec7[79] = host_to_guest( 'W' );    /* Basic Data Exchange label */
 
-    ctx->dirty      = 1;
-    ctx->ddam_dirty = 0;
+    ctx->dirty = 1;
     dsk3540_extract_volser( ctx );
 }
 
 /*-------------------------------------------------------------------*/
-/* Helper: Flush dirty diskette image (+ optional .ddam sidecar)     */
+/* Helper: Flush dirty diskette image (H3540DSK or RAW)              */
 /*-------------------------------------------------------------------*/
 static int dsk3540_flush_diskette( DSK3540_CTX *ctx )
 {
-    FILE *fp;
+    FILE       *fp;
     const char *path;
-    int   has_ddam = 0;
-    int   i;
 
-    if (!ctx->loaded || ctx->readonly || (!ctx->dirty && !ctx->ddam_dirty))
+    if (!ctx->loaded || ctx->readonly || !ctx->dirty)
         return 0;
 
     if (ctx->hopper_idx < 0 || ctx->hopper_idx >= ctx->hopper_count)
@@ -211,63 +211,74 @@ static int dsk3540_flush_diskette( DSK3540_CTX *ctx )
     if (!path || !*path)
         return 0;
 
-    if (ctx->dirty)
+    fp = fopen( path, "wb" );
+    if (!fp)
     {
-        fp = fopen( path, "wb" );
-        if (!fp)
+        logmsg( "HHC3540E %4.4X: Unable to write diskette '%s': %s\n",
+                ctx->dev->devnum, path, strerror( errno ) );
+        return -1;
+    }
+
+    if (ctx->img_fmt == DSK3540_FMT_D3540)
+    {
+        BYTE hdr[DSK3540_HDR_SIZE];
+        BYTE meta[DSK3540_META_SIZE];
+        U16  hdr_flags = ctx->readonly ? DSK3540_HDRFLG_RO : 0;
+
+        memset( hdr,  0, sizeof(hdr) );
+        memset( meta, 0, sizeof(meta) );
+
+        memcpy( hdr, DSK3540_MAGIC, DSK3540_MAGIC_LEN );
+        hdr[8]  = (BYTE)((DSK3540_FMT_VERSION >> 8) & 0xFF);
+        hdr[9]  = (BYTE)( DSK3540_FMT_VERSION       & 0xFF);
+        hdr[10] = (BYTE)((hdr_flags >> 8) & 0xFF);
+        hdr[11] = (BYTE)( hdr_flags       & 0xFF);
+        hdr[12] = (BYTE)DSK3540_TRACKS;
+        hdr[13] = (BYTE)DSK3540_SECTORS;
+        hdr[14] = (BYTE)((DSK3540_SECSIZE >> 8) & 0xFF);
+        hdr[15] = (BYTE)( DSK3540_SECSIZE       & 0xFF);
+        memcpy( hdr + 16, ctx->volser,
+                (strlen( ctx->volser ) < 8) ? strlen( ctx->volser ) : 8 );
+
+        memcpy( meta, ctx->ddam, DSK3540_TOTAL_SECTORS );
+
+        if (fwrite( hdr,  1, sizeof(hdr),      fp ) != sizeof(hdr)  ||
+            fwrite( meta, 1, sizeof(meta),     fp ) != sizeof(meta) ||
+            fwrite( ctx->data, 1, DSK3540_RAW_SIZE, fp ) != DSK3540_RAW_SIZE)
         {
-            logmsg( "HHC3540E %4.4X: Unable to write diskette '%s': %s\n",
-                    ctx->dev->devnum, path, strerror( errno ) );
-            return -1;
-        }
-        if (fwrite( ctx->data, 1, DSK3540_RAW_SIZE, fp ) != DSK3540_RAW_SIZE)
-        {
-            logmsg( "HHC3540E %4.4X: Short write on diskette '%s'\n",
+            logmsg( "HHC3540E %4.4X: Short write on d3540 image '%s'\n",
                     ctx->dev->devnum, path );
             fclose( fp );
             return -1;
         }
-        fclose( fp );
-        ctx->dirty = 0;
     }
-
-    if (ctx->ddam_dirty)
+    else
     {
-        for (i = 0; i < DSK3540_TOTAL_SECTORS; i++)
+        if (fwrite( ctx->data, 1, DSK3540_RAW_SIZE, fp ) != DSK3540_RAW_SIZE)
         {
-            if (ctx->ddam[i])
-            {
-                has_ddam = 1;
-                break;
-            }
+            logmsg( "HHC3540E %4.4X: Short write on raw image '%s'\n",
+                    ctx->dev->devnum, path );
+            fclose( fp );
+            return -1;
         }
-        if (has_ddam)
-        {
-            char ddam_path[PATH_MAX + 8];
-            snprintf( ddam_path, sizeof(ddam_path), "%s.ddam", path );
-            fp = fopen( ddam_path, "wb" );
-            if (fp)
-            {
-                fwrite( ctx->ddam, 1, DSK3540_TOTAL_SECTORS, fp );
-                fclose( fp );
-            }
-        }
-        ctx->ddam_dirty = 0;
     }
 
+    fclose( fp );
+    ctx->dirty = 0;
     return 0;
 }
 
 /*-------------------------------------------------------------------*/
 /* Helper: Load diskette image at hopper[idx] into drive             */
+/*         Auto-detects single-file H3540DSK vs. plain 256 KB RAW    */
 /*-------------------------------------------------------------------*/
 static int dsk3540_load_diskette( DSK3540_CTX *ctx, int idx,
                                   const char *init_volser )
 {
     FILE       *fp;
     const char *path;
+    BYTE        probe[DSK3540_HDR_SIZE];
     size_t      nread;
-    char        ddam_path[PATH_MAX + 8];
 
     if (idx < 0 || idx >= ctx->hopper_count)
     {
@@ -282,7 +293,8 @@ static int dsk3540_load_diskette( DSK3540_CTX *ctx, int idx,
     ctx->cur_sector     = 1;
     ctx->search_matched = 0;
     ctx->dirty          = 0;
-    ctx->ddam_dirty     = 0;
+    ctx->img_fmt        = ctx->force_raw ? DSK3540_FMT_RAW
+                                         : DSK3540_FMT_D3540;
     memset( ctx->data, 0x40, DSK3540_RAW_SIZE );
     memset( ctx->ddam, 0x00, DSK3540_TOTAL_SECTORS );
 
@@ -295,8 +307,10 @@ static int dsk3540_load_diskette( DSK3540_CTX *ctx, int idx,
             ctx->loaded = 1;
             if (dsk3540_flush_diskette( ctx ) < 0)
                 return -1;
-            logmsg( "HHC3540I %4.4X: Created blank 3540 diskette '%s' (VOLSER=%s)\n",
-                    ctx->dev->devnum, path, ctx->volser );
+            logmsg( "HHC3540I %4.4X: Created blank %s diskette '%s' (VOLSER=%s)\n",
+                    ctx->dev->devnum,
+                    (ctx->img_fmt == DSK3540_FMT_D3540) ? "d3540" : "raw",
+                    path, ctx->volser );
             return 0;
         }
         logmsg( "HHC3540E %4.4X: Cannot open diskette '%s': %s\n",
@@ -305,23 +319,72 @@ static int dsk3540_load_diskette( DSK3540_CTX *ctx, int idx,
         return -1;
     }
 
-    nread = fread( ctx->data, 1, DSK3540_RAW_SIZE, fp );
-    fclose( fp );
-
-    if (nread < DSK3540_RAW_SIZE)
+    /* Probe header to auto-detect H3540DSK vs. plain raw image */
+    nread = fread( probe, 1, sizeof(probe), fp );
+    if (nread == sizeof(probe) &&
+        memcmp( probe, DSK3540_MAGIC, DSK3540_MAGIC_LEN ) == 0)
     {
-        logmsg( "HHC3540W %4.4X: Diskette '%s' is %u bytes (expected %u); padded\n",
-                ctx->dev->devnum, path, (unsigned)nread,
-                (unsigned)DSK3540_RAW_SIZE );
-    }
+        U16  ver       = (U16)((probe[8] << 8) | probe[9]);
+        U16  hdr_flags = (U16)((probe[10] << 8) | probe[11]);
+        BYTE trks      = probe[12];
+        BYTE secs      = probe[13];
+        U16  secsize   = (U16)((probe[14] << 8) | probe[15]);
+        BYTE meta[DSK3540_META_SIZE];
 
-    /* Load optional .ddam sidecar if present */
-    snprintf( ddam_path, sizeof(ddam_path), "%s.ddam", path );
-    fp = fopen( ddam_path, "rb" );
-    if (fp)
-    {
-        fread( ctx->ddam, 1, DSK3540_TOTAL_SECTORS, fp );
+        if (ver != DSK3540_FMT_VERSION ||
+            trks != DSK3540_TRACKS ||
+            secs != DSK3540_SECTORS ||
+            secsize != DSK3540_SECSIZE)
+        {
+            logmsg( "HHC3540E %4.4X: Unsupported d3540 header in '%s' "
+                    "(v=%u %ux%ux%u)\n",
+                    ctx->dev->devnum, path, (unsigned)ver,
+                    (unsigned)trks, (unsigned)secs, (unsigned)secsize );
+            fclose( fp );
+            ctx->loaded = 0;
+            return -1;
+        }
+
+        ctx->img_fmt = DSK3540_FMT_D3540;
+        if (hdr_flags & DSK3540_HDRFLG_RO)
+            ctx->readonly = 1;
+
+        if (fread( meta, 1, sizeof(meta), fp ) != sizeof(meta))
+        {
+            logmsg( "HHC3540W %4.4X: Truncated metadata in '%s'\n",
+                    ctx->dev->devnum, path );
+        }
+        else
+        {
+            memcpy( ctx->ddam, meta, DSK3540_TOTAL_SECTORS );
+        }
+
+        nread = fread( ctx->data, 1, DSK3540_RAW_SIZE, fp );
         fclose( fp );
+        if (nread < DSK3540_RAW_SIZE)
+        {
+            logmsg( "HHC3540W %4.4X: Truncated data in '%s' (%u/%u bytes)\n",
+                    ctx->dev->devnum, path, (unsigned)nread,
+                    (unsigned)DSK3540_RAW_SIZE );
+        }
+    }
+    else
+    {
+        /* Plain raw 256,256-byte image */
+        ctx->img_fmt = DSK3540_FMT_RAW;
+        if (nread > 0)
+            memcpy( ctx->data, probe, nread );
+        if (nread < DSK3540_RAW_SIZE)
+            nread += fread( ctx->data + nread, 1,
+                            DSK3540_RAW_SIZE - nread, fp );
+        fclose( fp );
+
+        if (nread < DSK3540_RAW_SIZE)
+        {
+            logmsg( "HHC3540W %4.4X: Raw diskette '%s' is %u bytes (expected %u); padded\n",
+                    ctx->dev->devnum, path, (unsigned)nread,
+                    (unsigned)DSK3540_RAW_SIZE );
+        }
     }
 
     ctx->loaded = 1;
@@ -330,9 +393,10 @@ static int dsk3540_load_diskette( DSK3540_CTX *ctx, int idx,
 
     if (ctx->debug)
     {
-        logmsg( "HHC3540I %4.4X: Loaded '%s' (VOLSER=%s %s) [%d/%d]\n",
-                ctx->dev->devnum, path, ctx->volser,
-                ctx->readonly ? "RO" : "RW",
+        logmsg( "HHC3540I %4.4X: Loaded '%s' (%s VOLSER=%s %s) [%d/%d]\n",
+                ctx->dev->devnum, path,
+                (ctx->img_fmt == DSK3540_FMT_D3540) ? "d3540" : "raw",
+                ctx->volser, ctx->readonly ? "RO" : "RW",
                 idx + 1, ctx->hopper_count );
     }
 
@@ -399,6 +463,8 @@ static int dsk3540_init_handler( DEVBLK *dev, int argc, char *argv[] )
             ctx->readonly = 1;
         else if (rc == DSK3540_KW_RW)
             ctx->readonly = 0;
+        else if (rc == DSK3540_KW_RAW)
+            ctx->force_raw = 1;
         else if (rc == DSK3540_KW_DEBUG)
             ctx->debug = 1;
         else if (rc == DSK3540_KW_INIT && res.str)
@@ -465,8 +531,9 @@ static void dsk3540_query_device( DEVBLK *dev, char **devclass,
     }
 
     snprintf( buffer, buflen,
-              "%s [3540 vol=%s trk=%02d sec=%02d %s hopper=%d/%d%s]",
+              "%s [3540 %s vol=%s trk=%02d sec=%02d %s hopper=%d/%d%s]",
               filename,
+              (ctx->img_fmt == DSK3540_FMT_D3540) ? "d3540" : "raw",
               ctx->volser,
               ctx->cur_track,
               ctx->cur_sector,
@@ -653,13 +720,22 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
                 break;
             }
 
+            /* Simulated bad-CRC / Data Check flag */
+            if (ctx->ddam[sidx] & DSK3540_SECFLG_BADCRC)
+            {
+                dsk3540_set_sense( ctx, DSK3540_SNS0_DATACK, 0x00 );
+                *unitstat = CSW_CE | CSW_DE | CSW_UC;
+                break;
+            }
+
             num = (count < DSK3540_SECSIZE) ? count : DSK3540_SECSIZE;
             memcpy( iobuf, ctx->data + (sidx * DSK3540_SECSIZE), num );
             *residual = count - num;
             *unitstat = CSW_CE | CSW_DE;
 
             /* Deleted-Data Address Mark handling */
-            if (ctx->ddam[sidx] && code != CCW3540_READ_DATA_DEL)
+            if ((ctx->ddam[sidx] & DSK3540_SECFLG_DDAM) &&
+                code != CCW3540_READ_DATA_DEL)
             {
                 dsk3540_set_sense( ctx, 0x00, DSK3540_SNS1_DELDATA );
                 *unitstat |= CSW_UX;
@@ -721,13 +797,12 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
             if (code == CCW3540_WRITE_DELETED ||
                 code == CCW3540_WRITE_DEL_VER)
             {
-                ctx->ddam[sidx] = 1;
-                ctx->ddam_dirty = 1;
+                ctx->ddam[sidx] = (BYTE)((ctx->ddam[sidx] & ~DSK3540_SECFLG_BADCRC)
+                                         | DSK3540_SECFLG_DDAM);
             }
-            else if (ctx->ddam[sidx])
+            else
             {
-                ctx->ddam[sidx] = 0;
-                ctx->ddam_dirty = 1;
+                ctx->ddam[sidx] &= (BYTE)~(DSK3540_SECFLG_DDAM | DSK3540_SECFLG_BADCRC);
             }
 
             ctx->dirty = 1;

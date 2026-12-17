@@ -23,6 +23,36 @@
 #define DSK3540_BUFF_SIZE       4096    /* Channel I/O buffer size   */
 
 /*-------------------------------------------------------------------*/
+/* Single-File Diskette Container Format ("H3540DSK" v1)             */
+/*   Offset     0..63      : 64-byte header                          */
+/*   Offset    64..2111    : 2,048-byte sector flags table           */
+/*                           (first 2,002 bytes = 1 byte/sector,     */
+/*                            46 bytes zero padding)                 */
+/*   Offset  2112..258367  : 256,256-byte sector data (77x26x128)    */
+/*   Total file size       : 258,368 bytes                           */
+/*-------------------------------------------------------------------*/
+#define DSK3540_MAGIC           "H3540DSK"
+#define DSK3540_MAGIC_LEN       8
+#define DSK3540_FMT_VERSION     1
+#define DSK3540_HDR_SIZE        64
+#define DSK3540_META_SIZE       2048
+#define DSK3540_DATA_OFFSET     (DSK3540_HDR_SIZE + DSK3540_META_SIZE)
+#define DSK3540_FILE_SIZE       (DSK3540_DATA_OFFSET + DSK3540_RAW_SIZE)
+
+/* Header flag bits */
+#define DSK3540_HDRFLG_RO       0x0001  /* Write-protect tab set     */
+
+/* Per-sector metadata byte flags */
+#define DSK3540_SECFLG_DDAM     0x01    /* Deleted Data Address Mark */
+#define DSK3540_SECFLG_BADCRC   0x02    /* Simulated Data Check/CRC  */
+
+typedef enum _DSK3540_FMT
+{
+    DSK3540_FMT_D3540 = 0,              /* Single-file H3540DSK      */
+    DSK3540_FMT_RAW   = 1               /* Plain 256,256-byte raw    */
+} DSK3540_FMT;
+
+/*-------------------------------------------------------------------*/
 /* IBM 3540 Channel Command Word (CCW) Operation Codes               */
 /* Note: Phase 1 includes standard S/370 + 3540 commands and a       */
 /* built-in 'debug' CCW logger to verify exact MVS 3.8J / DOS/VS     */
@@ -84,9 +114,10 @@ typedef struct _DSK3540_CTX
     /* Active Diskette State */
     int         loaded;                         /* 1 = disk in drive */
     int         readonly;                       /* 1 = write-protect */
+    int         force_raw;                      /* 1 = init as raw   */
     int         dirty;                          /* 1 = needs flush   */
-    int         ddam_dirty;                     /* 1 = DDAM modified */
     int         debug;                          /* 1 = trace CCWs    */
+    DSK3540_FMT img_fmt;                        /* D3540 or RAW      */
     char        volser[8];                      /* ASCII VOLSER      */
 
     /* Current Head Position */
@@ -94,9 +125,9 @@ typedef struct _DSK3540_CTX
     int         cur_sector;                     /* 1..26             */
     int         search_matched;                 /* Last Search ID ok */
 
-    /* In-Memory Diskette Media & Deleted-Data Address Marks */
+    /* In-Memory Diskette Media & Per-Sector Metadata (DDAM, etc.) */
     BYTE        data[DSK3540_RAW_SIZE];
-    BYTE        ddam[DSK3540_TOTAL_SECTORS];    /* 1 = deleted mark  */
+    BYTE        ddam[DSK3540_TOTAL_SECTORS];    /* DSK3540_SECFLG_*  */
 } DSK3540_CTX;
 
 #endif /* _DSK3540_H_ */

@@ -7,7 +7,7 @@
 //*   /S DSKWTR,DEV=00F,CLASS=D   (or external writer XWTR)           *
 //* Ensure 000F is configured in hercules.cnf with 'debug' enabled    *
 //* during Phase 1 CCW verification:                                  *
-//*   000F  3540  diskettes/vol001.img init=VOL001 debug              *
+//*   000F  3540  diskettes/vol001.d3540 init=VOL001 debug            *
 //*-------------------------------------------------------------------*
 //WRITE    EXEC PGM=IEBGENER
 //SYSPRINT DD  SYSOUT=*

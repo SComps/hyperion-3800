@@ -9,27 +9,39 @@
 Add a `3540` device entry (e.g., at unit address `000F`, or two adjacent addresses for a Model B2):
 
 ```text
-# Single 3540 drive with auto-formatted blank diskette + Phase 1 CCW debug trace
-000F  3540  diskettes/vol001.img init=VOL001 debug
+# Single 3540 drive with auto-formatted single-file .d3540 image + CCW trace
+000F  3540  diskettes/vol001.d3540 init=VOL001 debug
 
-# Read-only existing diskette
-000F  3540  diskettes/vol001.img ro
+# Read-only existing diskette (auto-detects .d3540 or plain 256 KB raw .img)
+000F  3540  diskettes/vol001.d3540 ro
 
 # Multi-diskette autoloader hopper (up to 20 diskettes; Feed CCW advances)
-000F  3540  diskettes/disk1.img diskettes/disk2.img diskettes/disk3.img
+000F  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
 ```
+
+### Single-File `.d3540` Container Format (`H3540DSK` v1)
+All newly initialized diskettes use a single self-contained **258,368-byte** file that embeds both the 256 KB sector data and per-sector Deleted-Data Address Mark (DDAM) flags—no sidecar files required:
+
+| Offset | Size | Contents |
+| :--- | :---: | :--- |
+| `0x0000` (`0`) | 64 bytes | Header: magic `"H3540DSK"`, version (`1`), flags (`0x0001` = RO), geometry (`77 × 26 × 128`), 8-byte ASCII VOLSER cache, reserved zeros |
+| `0x0040` (`64`) | 2,048 bytes | Per-sector metadata table (first 2,002 bytes = 1 byte/sector: bit `0x01` = DDAM, bit `0x02` = simulated CRC/Data Check; 46 bytes zero-pad) |
+| `0x0840` (`2112`) | 256,256 bytes | Sector data (Track 0 Sector 1 through Track 76 Sector 26, 128 bytes/sector) |
+
+Plain 256,256-byte raw `.img` files remain transparently supported via magic-header auto-detection on load (or forced on creation with `raw`).
 
 ### Supported Parameters
 | Parameter | Description |
 | :--- | :--- |
-| `<file.img>` | Up to 20 diskette image paths (raw 256,256-byte IBM Diskette 1 format: 77 tracks × 26 sectors × 128 bytes). |
-| `init=VOLSER` | If the first image file does not exist, automatically creates and formats a blank IBM Basic Data Exchange diskette with Track 0 Sector 5 (`ERMAP`) and Sector 7 (`VOL1` + 6-char EBCDIC VOLSER). |
+| `<file.d3540>` | Up to 20 diskette image paths (auto-detects `H3540DSK` single-file format or plain 256,256-byte raw `.img`). |
+| `init=VOLSER` | If the first image file does not exist, automatically creates and formats a blank single-file `.d3540` IBM Basic Data Exchange diskette with Track 0 Sector 5 (`ERMAP`) and Sector 7 (`VOL1` + 6-char EBCDIC VOLSER). |
+| `raw` | With `init=VOLSER`, create a plain 256,256-byte raw image instead of `H3540DSK`. |
 | `ro` / `rw` | Write-protect (read-only) or read-write (default `rw`). |
 | `debug` | Logs every CCW opcode, flags, byte count, track/sector, and payload bytes (`HHC3540I`) to the Hercules console. Unhandled opcodes are always logged regardless of `debug`. |
 
 ### Hot-Swap from Hercules Console
 ```text
-devinit 000F diskettes/vol002.img
+devinit 000F diskettes/vol002.d3540
 ```
 
 ---
