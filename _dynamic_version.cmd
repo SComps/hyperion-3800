@@ -619,7 +619,7 @@
   ::  for "-DEV" indicating a development version.
   ::--------------------------------------------------------------
 
-  set VERSION="%VERS_MAJ%.%VERS_INT%.%VERS_MIN%.%VERS_BLD%-SDL%dev_string%%modified_str%"
+  set VERSION="%VERS_MAJ%.%VERS_INT%.%VERS_MIN%.%VERS_BLD%-SDL%dev_string%%modified_str%-3800"
 
   %exit%
 

@@ -124,6 +124,9 @@ dyndev_SRC =  \
   netsupp.c   \
   omatape.c   \
   printer.c   \
+  prt3800.c   \
+  prt3800_fonts.c \
+  prt3800_render.c \
   qeth.c      \
   resolve.c   \
   scsitape.c  \
@@ -198,6 +201,7 @@ HERCMODS =      \
   hdt2703.la    \
   hdttcpnje.la  \
   hdt3705.la    \
+  hdt3800.la    \
   hdt3088.la    \
   hdt3270.la    \
   hdt3420.la    \
@@ -301,6 +305,10 @@ hdttcpnje_la_LIBADD  = $(DYNMOD_LD_ADD)
 hdt3705_la_SOURCES  = comm3705.c
 hdt3705_la_LDFLAGS  = $(DYNMOD_LD_FLAGS)
 hdt3705_la_LIBADD   = $(DYNMOD_LD_ADD)
+
+hdt3800_la_SOURCES  = prt3800.c prt3800_fonts.c prt3800_render.c
+hdt3800_la_LDFLAGS  = $(DYNMOD_LD_FLAGS)
+hdt3800_la_LIBADD   = $(DYNMOD_LD_ADD)
 
 hdt3088_la_SOURCES  = ctc_lcs.c ctc_ctci.c ctcadpt.c tuntap.c netsupp.c
 hdt3088_la_LDFLAGS  = $(DYNMOD_LD_FLAGS)
@@ -1102,6 +1110,7 @@ noinst_HEADERS =          \
   opcode.h                \
   parser.h                \
   printfmt.h              \
+  prt3800.h               \
   pttrace.h               \
   qdio.h                  \
   qeth.h                  \

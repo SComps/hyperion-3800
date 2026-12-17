@@ -82,6 +82,11 @@ $(X)hdt1403.dll:  $(O)printer.obj $(O)sockdev.obj \
     $(linkdll)
     $(MT_DLL_CMD)
 
+$(X)hdt3800.dll:  $(O)prt3800.obj $(O)prt3800_fonts.obj $(O)prt3800_render.obj \
+                  $(O)hengine.lib $(O)hutil.lib $(O)hsys.lib $(O)hercprod.res
+    $(linkdll)
+    $(MT_DLL_CMD)
+
 $(X)hdt2703.dll:  $(O)commadpt.obj \
                   $(O)hengine.lib $(O)hutil.lib $(O)hsys.lib $(O)hercprod.res
     $(linkdll)
