@@ -106,6 +106,7 @@ dyndev_SRC =  \
   awstape.c   \
   cardpch.c   \
   cardrdr.c   \
+  dsk3540.c   \
   comm3705.c  \
   commadpt.c  \
   tcpnje.c    \
@@ -209,7 +210,8 @@ HERCMODS =      \
   hdt2880.la    \
   hdttcph.la    \
   hdtdummy.la   \
-  hdt3525.la
+  hdt3525.la    \
+  hdt3540.la
 
 modexec_LTLIBRARIES = $(HERCMODS)
 noinst_LTLIBRARIES  = $(HERCLIBS)
@@ -309,6 +311,10 @@ hdt3705_la_LIBADD   = $(DYNMOD_LD_ADD)
 hdt3800_la_SOURCES  = prt3800.c prt3800_fonts.c prt3800_render.c
 hdt3800_la_LDFLAGS  = $(DYNMOD_LD_FLAGS)
 hdt3800_la_LIBADD   = $(DYNMOD_LD_ADD)
+
+hdt3540_la_SOURCES  = dsk3540.c
+hdt3540_la_LDFLAGS  = $(DYNMOD_LD_FLAGS)
+hdt3540_la_LIBADD   = $(DYNMOD_LD_ADD)
 
 hdt3088_la_SOURCES  = ctc_lcs.c ctc_ctci.c ctcadpt.c tuntap.c netsupp.c
 hdt3088_la_LDFLAGS  = $(DYNMOD_LD_FLAGS)
@@ -1047,6 +1053,7 @@ noinst_HEADERS =          \
   dat.h                   \
   dbgtrace.h              \
   devtype.h               \
+  dsk3540.h               \
   ecpsvm.h                \
   esa390.h                \
   esa390io.h              \
