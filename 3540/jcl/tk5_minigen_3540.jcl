@@ -6,7 +6,7 @@
 //* PREREQUISITES:                                                    *
 //*   1. Back up host dasd/ folder and SYS1.NUCLEUS(IEANUC01)         *
 //*   2. Add to SYS1.SYSGEN.CNTL(IOGEN):                              *
-//*        DSK00F   IODEVICE UNIT=3540,ADDRESS=00F                    *
+//*        DSK01F   IODEVICE UNIT=3540,ADDRESS=01F                    *
 //*      and submit IOGEN (RC=0000) to generate                       *
 //*      SYS1.STAGE1.IOGEN.OUTPUT                                     *
 //*   3. DO NOT submit SYS1.STAGE1.IOGEN.OUTPUT directly!             *

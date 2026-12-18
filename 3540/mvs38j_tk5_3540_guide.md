@@ -6,17 +6,17 @@
 
 ## 1. Hercules Configuration (`hercules.cnf`)
 
-Add a `3540` device entry (e.g., at unit address `000F`, or two adjacent addresses for a Model B2):
+Add a `3540` device entry (e.g., at unit address `001F`, avoiding TK5's `000F` 1403 printer; or two adjacent addresses for a Model B2):
 
 ```text
 # Single 3540 drive with auto-formatted single-file .d3540 image + CCW trace
-000F  3540  diskettes/vol001.d3540 init=VOL001 debug
+001F  3540  diskettes/vol001.d3540 init=VOL001 debug
 
 # Read-only existing diskette (auto-detects .d3540 or plain 256 KB raw .img)
-000F  3540  diskettes/vol001.d3540 ro
+001F  3540  diskettes/vol001.d3540 ro
 
 # Multi-diskette autoloader hopper (up to 20 diskettes; Feed CCW advances)
-000F  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
+001F  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
 ```
 
 ### Single-File `.d3540` Container Format (`H3540DSK` v1)
@@ -41,27 +41,34 @@ Plain 256,256-byte raw `.img` files remain transparently supported via magic-hea
 
 ### Hot-Swap from Hercules Console
 ```text
-devinit 000F diskettes/vol002.d3540
+devinit 001F diskettes/vol002.d3540
 ```
 
 ---
 
 ## 2. MVS 3.8J (TK5) Minigen Setup
 
+### Option A: All-in-One Installer (Recommended)
+1. **Back up** your TK5 `dasd/` directory.
+2. Submit [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) (`devinit 000C 3540/jcl/tk5_install_3540.jcl`) — backs up `IEANUC01` → `IEANUC08`, adds `DSK01F IODEVICE UNIT=3540,ADDRESS=01F`, submits Stage 1, and queues held `MINIG354`.
+3. Wait for `A0611GEN` (`RC=0000`), then release `MINIG354` (`/$A'MINIG354'`).
+4. Shut down, add `001F 3540 diskettes/vol001.d3540 init=VOL001 debug` to `conf/tk5.cnf`, re-IPL with `CLPA`, and run `V 01F,ONLINE`.
+
+### Option B: Manual Steps
 1. **Back up** your TK5 `dasd/` directory and `SYS1.NUCLEUS(IEANUC01)`.
 2. Edit `SYS1.SYSGEN.CNTL(IOGEN)` and add:
    ```asm
-   DSK00F   IODEVICE UNIT=3540,ADDRESS=00F
+   DSK01F   IODEVICE UNIT=3540,ADDRESS=01F
    ```
 3. Submit `SYS1.SYSGEN.CNTL(IOGEN)` and verify `RC=0000` (populates `SYS1.STAGE1.IOGEN.OUTPUT`).
 4. **Do not** submit `SYS1.STAGE1.IOGEN.OUTPUT` directly. Submit [tk5_minigen_3540.jcl](jcl/tk5_minigen_3540.jcl) instead.
-5. Re-IPL MVS with `CLPA` and verify `D U,,,00F,1` shows `00F  3540  O` (then `V 00F,ONLINE`).
+5. Re-IPL MVS with `CLPA` and verify `D U,,,01F,1` shows `01F  3540  O` (then `V 01F,ONLINE`).
 
 ---
 
 ## 3. Phase 1 CCW Verification Workflow
 
-1. Enable `debug` on your `000F 3540` line in `hercules.cnf`.
-2. Bring `00F` online in MVS (`V 00F,ONLINE`) and run [tk5_test_3540.jcl](jcl/tk5_test_3540.jcl) (or an EXCP/BSAM test).
-3. Capture all `HHC3540I 000F:` lines from the Hercules log (especially any `UNHANDLED CCW=...` lines).
+1. Enable `debug` on your `001F 3540` line in `hercules.cnf`.
+2. Bring `01F` online in MVS (`V 01F,ONLINE`) and run [tk5_test_3540_excp.jcl](jcl/tk5_test_3540_excp.jcl) (low-level EXCP R/W + DDAM test) and [tk5_test_3540.jcl](jcl/tk5_test_3540.jcl) (MVS 3540 Diskette Writer `DSID` test).
+3. Capture all `HHC3540I 001F:` lines from the Hercules log (especially any `UNHANDLED CCW=...` lines).
 4. Use that exact trace to lock in any MVS 3.8J-specific 3540 CCW modifiers, argument formats, or Sense Byte 1 bits in Phase 2.

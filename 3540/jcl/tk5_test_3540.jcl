@@ -4,10 +4,10 @@
 //* SAMPLE MVS 3.8J JOB TO TEST IBM 3540 DISKETTE WRITER (DSID)       *
 //*                                                                   *
 //* Start the MVS 3540 Diskette Writer from the MVS console first:    *
-//*   /S DSKWTR,DEV=00F,CLASS=D   (or external writer XWTR)           *
-//* Ensure 000F is configured in hercules.cnf with 'debug' enabled    *
+//*   /S DSKWTR,DEV=01F,CLASS=D   (or external writer XWTR)           *
+//* Ensure 001F is configured in hercules.cnf with 'debug' enabled    *
 //* during Phase 1 CCW verification:                                  *
-//*   000F  3540  diskettes/vol001.d3540 init=VOL001 debug            *
+//*   001F  3540  diskettes/vol001.d3540 init=VOL001 debug            *
 //*-------------------------------------------------------------------*
 //WRITE    EXEC PGM=IEBGENER
 //SYSPRINT DD  SYSOUT=*
