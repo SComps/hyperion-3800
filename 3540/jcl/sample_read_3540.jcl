@@ -16,8 +16,15 @@
 //*      and prints the 80-byte records to //SYSPRINT                 *
 //*      (flags any sector marked with a Deleted-Data Address Mark!)  *
 //*===================================================================*
-//READ     EXEC ASMFCG,PARM.ASM='NODECK,OBJECT'
-//ASM.SYSIN DD *
+//ASM      EXEC PGM=IFOX00,PARM='NODECK,LOAD'
+//SYSLIB   DD  DSN=SYS1.MACLIB,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSUT2   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSPRINT DD  SYSOUT=A
+//SYSGO    DD  DSN=&&OBJSET,DISP=(MOD,PASS),UNIT=SYSDA,
+//             SPACE=(80,(200,50))
+//SYSIN    DD  *
 RD3540   CSECT
          STM   R14,R12,12(R13)
          LR    R12,R15
@@ -159,6 +166,13 @@ R14      EQU   14
 R15      EQU   15
          END   RD3540
 /*
-//GO.SYSPRINT DD SYSOUT=A
-//GO.DSK3540  DD UNIT=01C
+//LKED     EXEC PGM=IEWL,COND=(4,LT),PARM='LIST,MAP,LET'
+//SYSLIN   DD  DSN=&&OBJSET,DISP=(OLD,DELETE)
+//SYSLMOD  DD  DSN=&&LOAD(RD3540),DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(5,5,1))
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSPRINT DD  SYSOUT=A
+//GO       EXEC PGM=*.LKED.SYSLMOD,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//DSK3540  DD  UNIT=01C
 //
