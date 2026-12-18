@@ -439,7 +439,7 @@ static int dsk3540_init_handler( DEVBLK *dev, int argc, char *argv[] )
     char         init_volser[16];
     int          i;
     int          rc;
-    union { int num; char *str; } res;
+    union { int num; char text[MAX_PARSER_STRLEN + 1]; } res;
 
     ctx = (DSK3540_CTX *)calloc( 1, sizeof(DSK3540_CTX) );
     if (!ctx)
@@ -467,8 +467,8 @@ static int dsk3540_init_handler( DEVBLK *dev, int argc, char *argv[] )
             ctx->force_raw = 1;
         else if (rc == DSK3540_KW_DEBUG)
             ctx->debug = 1;
-        else if (rc == DSK3540_KW_INIT && res.str)
-            STRLCPY( init_volser, res.str );
+        else if (rc == DSK3540_KW_INIT && res.text[0])
+            STRLCPY( init_volser, res.text );
         else if (ctx->hopper_count < DSK3540_MAX_HOPPER)
         {
             char hpath[PATH_MAX + 1];

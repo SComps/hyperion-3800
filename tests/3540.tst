@@ -53,7 +53,7 @@ r 44.4
 *Want "Test 1 Good CSW" 0C000000
 *Compare
 r 700.A
-*Want "Test 1 VOL1TST354" E5D6D3F1E3E2E3F3F5F4
+*Want "Test 1 VOL1TST354" E5D6D3F1 E3E2E3F3 F5F4
 
 #----------------------------------------------------------------------
 # TEST 2: Write Data to Track 1 Sector 1, then Read Back
@@ -74,7 +74,7 @@ r 44.4
 *Want "Test 2 Good CSW" 0C000000
 *Compare
 r 900.A
-*Want "Test 2 HELLO 3540" C8C5D3D3D640F3F5F4F0
+*Want "Test 2 HELLO 3540" C8C5D3D3 D640F3F5 F4F0
 
 #----------------------------------------------------------------------
 # TEST 3: Write Deleted Data (0x0D) to Track 1 Sector 2
@@ -145,7 +145,7 @@ r 44.4
 *Want "Test 5B Read Deleted CSW" 0C000000
 *Compare
 r A80.8
-*Want "Test 5B Persisted DELETED" C4C5D3C5E3C5C440
+*Want "Test 5B Persisted DELETED" C4C5D3C5 E3C5C440
 
 #----------------------------------------------------------------------
 # TEST 6: Re-attach Read-Only (ro) -> Write Rejected with UC + 8080
@@ -171,6 +171,87 @@ runtest 1
 *Compare
 r B00.2
 *Want "Test 6 Sense CMDREJ+WRTPROT" 8080
+
+#----------------------------------------------------------------------
+# TEST 7: Read ID (0x12) at Track 1 Sector 2 -> 00010000 02
+#----------------------------------------------------------------------
+r 500=0700061040000006      # Seek Track 1
+r 508=3100062040000005      # Search ID Equal (1,2)
+r 510=0800050800000000      # TIC 0x508
+r 518=12000B2020000005      # Read ID 5 bytes -> 0xB20
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 7 Read ID CSW" 0C000000
+*Compare
+r B20.5
+*Want "Test 7 ID CCHHR" 00010000 02
+
+#----------------------------------------------------------------------
+# TEST 8: Out-of-Range Seek (Track 99 = 0x63) -> UC + Sense 0100 (SEEKCK)
+#----------------------------------------------------------------------
+r 630=000000630000          # Invalid Track 99
+r 500=0700063020000006      # Seek Track 99
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 8 Seek Check CSW" 0E000000
+
+r 500=04000B4020000002      # Sense 2 bytes -> 0xB40
+
+runtest 1
+
+*Compare
+r B40.2
+*Want "Test 8 Sense SEEKCK" 0100
+
+#----------------------------------------------------------------------
+# TEST 9: Multi-Diskette Hopper Feed (0x23) & Hopper Empty
+#----------------------------------------------------------------------
+# Initialize second diskette image (VOLSER=HOP002)
+detach  001F
+attach  001F  3540  "3540hop2.d3540"  init=HOP002
+detach  001F
+
+# Load 2-diskette hopper: [3540test.d3540, 3540hop2.d3540]
+attach  001F  3540  "3540test.d3540"  "3540hop2.d3540"
+
+# Feed -> advances from diskette #1 (TST354) to #2 (HOP002)
+r 500=2300000060000001      # Feed (CC|SLI)
+r 508=0700060040000006      # Seek Track 0
+r 510=3100060840000005      # Search ID Equal (0,7)
+r 518=0800051000000000      # TIC 0x510
+r 520=06000C0020000080      # Read VOL1 of diskette #2 -> 0xC00
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 9A Feed+Read CSW" 0C000000
+*Compare
+r C00.A
+*Want "Test 9A VOL1HOP002" E5D6D3F1 C8D6D7F0 F0F2
+
+# Second Feed -> hopper exhausted -> UX (0D000000) + Sense 4002
+r 500=2300000020000001      # Feed (SLI)
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 9B Hopper Empty UX" 0D000001
+
+r 500=04000C8020000002      # Sense 2 bytes -> 0xC80
+
+runtest 1
+
+*Compare
+r C80.2
+*Want "Test 9B Sense INTREQ+HOPPER_EMP" 4002
 
 detach  001F
 
