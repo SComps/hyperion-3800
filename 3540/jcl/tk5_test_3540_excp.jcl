@@ -1,7 +1,7 @@
 //EXCP3540 JOB (01),'TEST 3540 EXCP',CLASS=A,MSGCLASS=A,
 //             USER=HERC01,PASSWORD=CUL8TR,NOTIFY=HERC01
 //*===================================================================*
-//* MVS 3.8J ASSEMBLER EXCP TEST FOR IBM 3540 (HDT3540 AT 01F)        *
+//* MVS 3.8J ASSEMBLER EXCP TEST FOR IBM 3540 (HDT3540 AT 01C)        *
 //*                                                                   *
 //* TESTS:                                                            *
 //*   1. Read Track 0 Sector 7 (VOL1 label) and print to SYSPRINT     *
@@ -10,8 +10,8 @@
 //*      returns Unit Exception (X'01') and Read Deleted succeeds     *
 //*                                                                   *
 //* PREREQUISITE:                                                     *
-//*   Ensure 01F is online in MVS (/V 01F,ONLINE) and mounted in      *
-//*   Hercules: 001F 3540 diskettes/vol001.d3540 init=VOL001 debug    *
+//*   Ensure 01C is online in MVS (/V 01C,ONLINE) and mounted in      *
+//*   Hercules: 001C 3540 diskettes/vol001.d3540 init=VOL001 debug    *
 //*===================================================================*
 //ASM      EXEC ASMFCG,PARM.ASM='NODECK,OBJECT,RENT'
 //ASM.SYSIN DD *
@@ -191,5 +191,5 @@ R15      EQU   15
          END   TST3540
 /*
 //GO.SYSPRINT DD SYSOUT=A
-//GO.DSK3540  DD UNIT=01F
+//GO.DSK3540  DD UNIT=01C
 //

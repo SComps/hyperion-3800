@@ -6,17 +6,17 @@
 
 ## 1. Hercules Configuration (`hercules.cnf`)
 
-Add a `3540` device entry (e.g., at unit address `001F`, avoiding TK5's `000F` 1403 printer; or two adjacent addresses for a Model B2):
+Add a `3540` device entry (e.g., at unit address `001C`, avoiding TK5's `000F` 1403 printer and `001F` 3215 console; or `001C`/`001D` for a Model B2):
 
 ```text
 # Single 3540 drive with auto-formatted single-file .d3540 image + CCW trace
-001F  3540  diskettes/vol001.d3540 init=VOL001 debug
+001C  3540  diskettes/vol001.d3540 init=VOL001 debug
 
 # Read-only existing diskette (auto-detects .d3540 or plain 256 KB raw .img)
-001F  3540  diskettes/vol001.d3540 ro
+001C  3540  diskettes/vol001.d3540 ro
 
 # Multi-diskette autoloader hopper (up to 20 diskettes; Feed CCW advances)
-001F  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
+001C  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
 ```
 
 ### Single-File `.d3540` Container Format (`H3540DSK` v1)
@@ -41,7 +41,7 @@ Plain 256,256-byte raw `.img` files remain transparently supported via magic-hea
 
 ### Hot-Swap from Hercules Console
 ```text
-devinit 001F diskettes/vol002.d3540
+devinit 001C diskettes/vol002.d3540
 ```
 
 ---
@@ -50,29 +50,29 @@ devinit 001F diskettes/vol002.d3540
 
 ### Option A: All-in-One Installer (Recommended)
 1. **Back up** your TK5 `dasd/` directory.
-2. Submit [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) (`devinit 000C 3540/jcl/tk5_install_3540.jcl`) — backs up `IEANUC01` → `IEANUC08`, adds `DSK01F IODEVICE UNIT=3540,ADDRESS=01F`, submits Stage 1, and queues held `MINIG354`.
+2. Submit [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) (`devinit 000C 3540/jcl/tk5_install_3540.jcl`) — backs up `IEANUC01` → `IEANUC08`, adds `DSK01C IODEVICE UNIT=3540,ADDRESS=01C`, submits Stage 1, and queues held `MINIG354`.
 3. Wait for `A0611GEN` (`RC=0000`), then release `MINIG354` (`/$A'MINIG354'`).
-4. Shut down, add `001F 3540 diskettes/vol001.d3540 init=VOL001 debug` to `conf/tk5.cnf`, re-IPL with `CLPA`, and run `V 01F,ONLINE`.
+4. Shut down, add `001C 3540 diskettes/vol001.d3540 init=VOL001 debug` to `conf/tk5.cnf`, re-IPL with `CLPA`, and run `V 01C,ONLINE`.
 
 ### Option B: Manual Steps
 1. **Back up** your TK5 `dasd/` directory and `SYS1.NUCLEUS(IEANUC01)`.
 2. Edit `SYS1.SYSGEN.CNTL(IOGEN)` and add:
    ```asm
-   DSK01F   IODEVICE UNIT=3540,ADDRESS=01F
+   DSK01C   IODEVICE UNIT=3540,ADDRESS=01C
    ```
 3. Submit `SYS1.SYSGEN.CNTL(IOGEN)` and verify `RC=0000` (populates `SYS1.STAGE1.IOGEN.OUTPUT`).
 4. **Do not** submit `SYS1.STAGE1.IOGEN.OUTPUT` directly. Submit [tk5_minigen_3540.jcl](jcl/tk5_minigen_3540.jcl) instead.
-5. Re-IPL MVS with `CLPA` and verify `D U,,,01F,1` shows `01F  3540  O` (then `V 01F,ONLINE`).
+5. Re-IPL MVS with `CLPA` and verify `D U,,,01C,1` shows `01C  3540  O` (then `V 01C,ONLINE`).
 
 ---
 
 ## 3. Phase 1 CCW Verification Workflow
 
-1. Enable `debug` on your `001F 3540` line in `hercules.cnf`.
-2. Bring `01F` online in MVS (`V 01F,ONLINE`) and run:
+1. Enable `debug` on your `001C 3540` line in `hercules.cnf`.
+2. Bring `01C` online in MVS (`V 01C,ONLINE`) and run:
    - [sample_write_3540.jcl](jcl/sample_write_3540.jcl) — Writes an 80-byte dataset + `HDR1` directory entry to a `.d3540` diskette.
    - [sample_read_3540.jcl](jcl/sample_read_3540.jcl) — Reads `VOL1`, `HDR1`, and all records back from a `.d3540` diskette (highlighting Deleted-Data sectors).
    - [tk5_test_3540_excp.jcl](jcl/tk5_test_3540_excp.jcl) — Low-level EXCP R/W + DDAM verification test.
    - [tk5_test_3540.jcl](jcl/tk5_test_3540.jcl) — MVS 3540 Diskette Writer (`SYSOUT=D,DSID=`) test.
-3. Capture all `HHC3540I 001F:` lines from the Hercules log (especially any `UNHANDLED CCW=...` lines).
+3. Capture all `HHC3540I 001C:` lines from the Hercules log (especially any `UNHANDLED CCW=...` lines).
 4. Use that exact trace to lock in any MVS 3.8J-specific 3540 CCW modifiers, argument formats, or Sense Byte 1 bits in Phase 2.

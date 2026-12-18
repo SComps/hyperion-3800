@@ -5,9 +5,9 @@
 //*                                                                   *
 //* BEFORE RUNNING:                                                   *
 //*   1. Mount any .d3540 diskette in Hercules (can be read-only):    *
-//*        devinit 001F diskettes/shared.d3540 ro                     *
+//*        devinit 001C diskettes/shared.d3540 ro                     *
 //*   2. Vary the 3540 drive online in MVS:                           *
-//*        /V 01F,ONLINE                                              *
+//*        /V 01C,ONLINE                                              *
 //*                                                                   *
 //* WHAT THIS SAMPLE DOES:                                            *
 //*   1. Reads Track 0 Sector 7 (VOL1) and prints the Volume Serial   *
@@ -145,7 +145,7 @@ OUTLINE  DC    CL80' '
 VOLMSG   DC    CL80'DISKETTE VOL: ......'
 HDRMSG   DC    CL80'DSID=........  BOE=.....  EOE=.....  EOD=.....'
 NOHDRMSG DC    CL80'NO HDR1 DATASET FOUND ON TRACK 0 SECTOR 8'
-ERRMSG   DC    CL80'RD3540 ERROR: I/O FAILURE READING 3540 AT 01F'
+ERRMSG   DC    CL80'RD3540 ERROR: I/O FAILURE READING 3540 AT 01C'
 SAVEAREA DC    18F'0'
 *
 R1       EQU   1
@@ -160,5 +160,5 @@ R15      EQU   15
          END   RD3540
 /*
 //GO.SYSPRINT DD SYSOUT=A
-//GO.DSK3540  DD UNIT=01F
+//GO.DSK3540  DD UNIT=01C
 //

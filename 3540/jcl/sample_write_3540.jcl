@@ -5,9 +5,9 @@
 //*                                                                   *
 //* BEFORE RUNNING:                                                   *
 //*   1. Mount a writable diskette in Hercules (or live via console): *
-//*        devinit 001F diskettes/shared.d3540 init=SHARE1            *
+//*        devinit 001C diskettes/shared.d3540 init=SHARE1            *
 //*   2. Vary the 3540 drive online in MVS:                           *
-//*        /V 01F,ONLINE                                              *
+//*        /V 01C,ONLINE                                              *
 //*                                                                   *
 //* WHAT THIS SAMPLE DOES:                                            *
 //*   - Reads records from //SYSUT1 (any 80-byte sequential dataset   *
@@ -19,7 +19,7 @@
 //*   - Updates EOD in HDR1 so sample_read_3540.jcl knows exact count *
 //*                                                                   *
 //* NOTE (ALTERNATIVE - MVS EXTERNAL DISKETTE WRITER):                *
-//*   If your MVS system has the 3540 Diskette Writer started on 01F  *
+//*   If your MVS system has the 3540 Diskette Writer started on 01C  *
 //*   for SYSOUT class D, you can also write via plain IEBGENER:      *
 //*     //SYSUT2 DD SYSOUT=D,DSID=(MYDATA,V),                         *
 //*     //          DCB=(RECFM=FB,LRECL=80,BLKSIZE=80)                *
@@ -145,7 +145,7 @@ DWORD    DC    D'0'
 INREC    DC    CL80' '
 SECBUF   DC    CL128' '
 OKMSG    DC    CL80'WRT3540 COMPLETE: WROTE 0000 RECORDS TO DSID=MYDATA'
-ERRMSG   DC    CL80'WRT3540 ERROR: I/O FAILURE WRITING TO 3540 AT 01F'
+ERRMSG   DC    CL80'WRT3540 ERROR: I/O FAILURE WRITING TO 3540 AT 01C'
 SAVEAREA DC    18F'0'
 *
 R1       EQU   1
@@ -160,7 +160,7 @@ R15      EQU   15
          END   WRT3540
 /*
 //GO.SYSPRINT DD SYSOUT=A
-//GO.DSK3540  DD UNIT=01F
+//GO.DSK3540  DD UNIT=01C
 //* REPLACE SYSUT1 BELOW WITH ANY SEQUENTIAL DATASET OR INLINE CARDS:
 //GO.SYSUT1   DD *
 RECORD 01 - HELLO FROM MVS 3.8J ON AN IBM 3540 8-INCH FLOPPY!

@@ -7,9 +7,9 @@
 //*   JOB 1 (INST3540):                                               *
 //*     1. BAKNUC  - Backs up SYS1.NUCLEUS(IEANUC01) -> IEANUC08      *
 //*                  (preserves IEANUC09 if used by 3800 install)     *
-//*     2. ADD3540 - Adds DSK01F (UNIT=3540,ADDRESS=01F) to           *
+//*     2. ADD3540 - Adds DSK01C (UNIT=3540,ADDRESS=01C) to           *
 //*                  SYS1.SYSGEN.CNTL(IOGEN)                          *
-//*                  (uses 01F to avoid TK5's 000F 1403 printer)      *
+//*                  (uses 01C to avoid TK5's 000F 1403 & 001F cons)  *
 //*     3. SUBS1   - Submits SYS1.SYSGEN.CNTL(IOGEN) (Stage 1) to     *
 //*                  generate SYS1.STAGE1.IOGEN.OUTPUT                *
 //*                                                                   *
@@ -25,7 +25,7 @@
 //*        /$A'MINIG354'                                              *
 //*   4. Wait for MINIG354 to end (RC=0000/0004).                     *
 //*   5. Shut down (/S SHUTDOWN), add to conf/tk5.cnf:                *
-//*        001F  3540  diskettes/vol001.d3540 init=VOL001 debug       *
+//*        001C  3540  diskettes/vol001.d3540 init=VOL001 debug       *
 //*      re-IPL, and reply R 00,CLPA.                                 *
 //*===================================================================*
 //*
@@ -45,7 +45,7 @@
   SELECT MEMBER=((IEANUC01,IEANUC08,R))
 /*
 //*
-//* STEP 2: ADD DSK01F (IBM 3540) TO SYS1.SYSGEN.CNTL(IOGEN)
+//* STEP 2: ADD DSK01C (IBM 3540) TO SYS1.SYSGEN.CNTL(IOGEN)
 //*
 //ADD3540  EXEC PGM=IKJEFT01,COND=(4,LT)
 //SYSTSPRT DD  SYSOUT=A
@@ -57,7 +57,7 @@ C /NOTIFY=Z531415/USER=HERC01,PASSWORD=CUL8TR,NOTIFY=HERC01/
 TOP
 FIND /ADDRESS=30F/
 INSERT
-DSK01F   IODEVICE UNIT=3540,ADDRESS=01F
+DSK01C   IODEVICE UNIT=3540,ADDRESS=01C
 
 SAVE
 END
