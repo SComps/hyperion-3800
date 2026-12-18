@@ -48,11 +48,11 @@ devinit 001C diskettes/vol002.d3540
 
 ## 2. MVS 3.8J (TK5) Minigen Setup
 
-### Option A: All-in-One Installer (Recommended)
+### Option A: All-in-One Installer (Recommended — Single Job, Zero Manual Steps)
 1. **Back up** your TK5 `dasd/` directory.
-2. Submit [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) (`devinit 000C 3540/jcl/tk5_install_3540.jcl`) — backs up `IEANUC01` → `IEANUC08`, adds `DSK01C IODEVICE UNIT=3540,ADDRESS=01C`, submits Stage 1, and queues held `MINIG354`.
-3. Wait for `A0611GEN` (`RC=0000`), then release `MINIG354` (`/$A'MINIG354'`).
-4. Shut down, add `001C 3540 diskettes/vol001.d3540 init=VOL001 debug` to `conf/tk5.cnf`, re-IPL with `CLPA`, and run `V 01C,ONLINE`.
+2. Submit [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) (`devinit 000C e:\forks\hyperion-3800\3540\jcl\tk5_install_3540.jcl`) — backs up `IEANUC01` → `IEANUC08`, idempotently inserts `DSK01C IODEVICE UNIT=3540,ADDRESS=01C` into `SYS1.SYSGEN.CNTL(IOGEN)`, and submits one combined `A0611GEN` job (Stage 1 + SMP4 `MINIGEN`) authenticated as `HERC01`.
+3. Wait for `INST3540` and `A0611GEN` to finish (`RC=0000`/`0004`).
+4. Shut down (`/S SHUTDOWN`), ensure `001C 3540 diskettes/vol001.d3540 init=VOL001 debug` is in `conf/tk5.cnf`, re-IPL with `/R 00,CLPA`, and run `/D U,,,01C,1` and `/V 01C,ONLINE`.
 
 ### Option B: Manual Steps
 1. **Back up** your TK5 `dasd/` directory and `SYS1.NUCLEUS(IEANUC01)`.
