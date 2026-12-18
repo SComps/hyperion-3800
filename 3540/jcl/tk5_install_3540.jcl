@@ -4,8 +4,8 @@
 //* PRODUCTION ALL-IN-ONE TK5 IBM 3540 INSTALLER (SINGLE-DECK, AUTO)  *
 //*                                                                   *
 //* WHAT THIS DECK DOES AUTOMATICALLY (ZERO MANUAL STEPS):            *
-//*   1. BAKNUC  - Backs up SYS1.NUCLEUS(IEANUC01) -> IEANUC08        *
-//*                (preserves IEANUC09 if used by 3800 install)       *
+//*   1. BAKNUC  - Backs up SYS1.NUCLEUS(IEANUC01) -> IEANUC09 and    *
+//*                compresses SYS1.NUCLEUS to prevent D37-04 on link  *
 //*   2. GEN3540 - Idempotently updates SYS1.SYSGEN.CNTL(IOGEN) with  *
 //*                DSK01C IODEVICE UNIT=3540,ADDRESS=01C (removing    *
 //*                any prior DSK01C line first), and submits ONE      *
@@ -23,7 +23,16 @@
 //*   4. Verify and vary online: /D U,,,01C,1  then  /V 01C,ONLINE    *
 //*===================================================================*
 //*
-//* STEP 1: BACK UP IEANUC01 -> IEANUC08 (VIA &&TMPNUC)
+//* STEP 1A: REMOVE STALE IEANUC08 IF PRESENT (NO-OP ON STOCK TK5)
+//*
+//CLN08    EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  *
+  DELETE SYS1.NUCLEUS(IEANUC08)
+  SET MAXCC=0
+/*
+//*
+//* STEP 1B: BACK UP IEANUC01 -> IEANUC09 AND COMPRESS SYS1.NUCLEUS
 //*
 //BAKNUC   EXEC PGM=IEBCOPY
 //SYSPRINT DD  SYSOUT=A
@@ -36,7 +45,8 @@
   COPY INDD=NUC,OUTDD=TMPNUC
   SELECT MEMBER=(IEANUC01)
   COPY INDD=TMPNUC,OUTDD=NUC
-  SELECT MEMBER=((IEANUC01,IEANUC08,R))
+  SELECT MEMBER=((IEANUC01,IEANUC09,R))
+  COPY INDD=NUC,OUTDD=NUC
 /*
 //*
 //* STEP 2: ASSEMBLE, LINK, AND RUN GEN3540 (UPDATE IOGEN + SUBMIT)
