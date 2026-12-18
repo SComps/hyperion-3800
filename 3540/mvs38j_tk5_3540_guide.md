@@ -69,6 +69,10 @@ devinit 001F diskettes/vol002.d3540
 ## 3. Phase 1 CCW Verification Workflow
 
 1. Enable `debug` on your `001F 3540` line in `hercules.cnf`.
-2. Bring `01F` online in MVS (`V 01F,ONLINE`) and run [tk5_test_3540_excp.jcl](jcl/tk5_test_3540_excp.jcl) (low-level EXCP R/W + DDAM test) and [tk5_test_3540.jcl](jcl/tk5_test_3540.jcl) (MVS 3540 Diskette Writer `DSID` test).
+2. Bring `01F` online in MVS (`V 01F,ONLINE`) and run:
+   - [sample_write_3540.jcl](jcl/sample_write_3540.jcl) — Writes an 80-byte dataset + `HDR1` directory entry to a `.d3540` diskette.
+   - [sample_read_3540.jcl](jcl/sample_read_3540.jcl) — Reads `VOL1`, `HDR1`, and all records back from a `.d3540` diskette (highlighting Deleted-Data sectors).
+   - [tk5_test_3540_excp.jcl](jcl/tk5_test_3540_excp.jcl) — Low-level EXCP R/W + DDAM verification test.
+   - [tk5_test_3540.jcl](jcl/tk5_test_3540.jcl) — MVS 3540 Diskette Writer (`SYSOUT=D,DSID=`) test.
 3. Capture all `HHC3540I 001F:` lines from the Hercules log (especially any `UNHANDLED CCW=...` lines).
 4. Use that exact trace to lock in any MVS 3.8J-specific 3540 CCW modifiers, argument formats, or Sense Byte 1 bits in Phase 2.

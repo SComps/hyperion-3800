@@ -220,3 +220,22 @@ devlist 001E                * Show PDF output path, WCGM count, flash, stacked p
 fcb 001E                    * Display active FCB channel stops
 t+001E / t-001E             * Enable / disable live CCW trace on 001E
 ```
+
+---
+
+## 6. Forms Overlay & Text Alignment Offsets
+
+To fine-tune alignment between printed text and optical forms flash overlays (`flash=<name>`), `hdt3800` accepts signed (positive or negative) horizontal and vertical offsets in `hercules.cnf` or live via `devinit`:
+
+| Parameter | Target | Positive (`+`) | Negative (`-`) | Units |
+| :--- | :--- | :--- | :--- | :--- |
+| `xoffset=<val>` | Printed text (H) | Shift right | Shift left | pels (default, 180/in), `in`, or `mm` |
+| `yoffset=<val>` | Printed text (V) | Shift down | Shift up | pels (default, 144/in), `in`, or `mm` |
+| `flashx=<val>` | Flash overlay (H) | Shift right | Shift left | pels (default, 180/in), `in`, or `mm` |
+| `flashy=<val>` | Flash overlay (V) | Shift down | Shift up | pels (default, 144/in), `in`, or `mm` |
+
+Example (`hercules.cnf` or `devinit`):
+```text
+001E  3800  prt/3800/ overlay=overlays/ flash=INVOICE xoffset=-18 yoffset=+12 flashx=+0.05in flashy=-2mm
+```
+Active non-zero offsets are shown in `devlist 001E` as `off=(+x,+y) foff=(+fx,+fy)`.

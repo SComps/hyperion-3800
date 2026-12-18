@@ -93,8 +93,9 @@ static void blit_glyph( PRT3800_CTX *ctx, int x_pel, int y_pel,
         if (cell_w < PRT3800_CHAR_WIDTH)
             mask &= (~0U << (PRT3800_CHAR_WIDTH - cell_w)) & 0x3FFFFU;
 
-        byte_idx = x_pel >> 3;
-        bit_off  = x_pel & 7;
+        /* Portable floor-division for negative x_pel offsets */
+        byte_idx = (x_pel >= 0) ? (x_pel / 8) : ((x_pel - 7) / 8);
+        bit_off  = x_pel - (byte_idx * 8);
         dst      = ctx->canvas + ((size_t)py * (size_t)ctx->row_stride);
 
         /* Place 18-bit mask starting at bit_off into up to 4 bytes   */
@@ -120,8 +121,8 @@ void prt3800_render_line( PRT3800_CTX *ctx, const BYTE *data, U32 len,
 {
     U32  pos = 0;
     BYTE tbl = ctx->active_xlate & 0x03;
-    int  x_pel = PRT3800_MARGIN_LEFT_PELS;
-    int  y_pel = ctx->fcb.cur_y_pel;
+    int  x_pel = PRT3800_MARGIN_LEFT_PELS + ctx->x_offset_pels;
+    int  y_pel = ctx->fcb.cur_y_pel + ctx->y_offset_pels;
 
     if (data_check)
         *data_check = 0;
@@ -182,7 +183,7 @@ void prt3800_render_line( PRT3800_CTX *ctx, const BYTE *data, U32 len,
 
         cell_w = (pitch == 15) ? 12 : (pitch == 12) ? 15 : 18;
 
-        if (x_pel + cell_w <= ctx->width_pels)
+        if (x_pel + cell_w > 0 && x_pel < ctx->width_pels)
             blit_glyph( ctx, x_pel, y_pel, glyph_rows, cell_w );
 
         x_pel += cell_w;
@@ -376,13 +377,59 @@ void prt3800_overlay_free( PRT3800_CTX *ctx )
 /*-------------------------------------------------------------------*/
 static void composite_overlay( PRT3800_CTX *ctx )
 {
-    size_t i;
+    int dx, dy;
 
     if (!ctx->overlay_loaded || !ctx->overlay_bits || !ctx->canvas)
         return;
 
-    for (i = 0; i < ctx->canvas_size; i++)
-        ctx->canvas[i] |= ctx->overlay_bits[i];
+    dx = ctx->flash_x_pels;
+    dy = ctx->flash_y_pels;
+
+    /* Fast path when no overlay alignment offset is configured */
+    if (dx == 0 && dy == 0)
+    {
+        size_t i;
+        for (i = 0; i < ctx->canvas_size; i++)
+            ctx->canvas[i] |= ctx->overlay_bits[i];
+        return;
+    }
+
+    /* Offset-aware bit-level OR with full page-boundary clipping */
+    {
+        int sy;
+        for (sy = 0; sy < ctx->height_pels; sy++)
+        {
+            int         ty = sy + dy;
+            const BYTE *srow;
+            BYTE       *drow;
+            int         sb;
+
+            if (ty < 0 || ty >= ctx->height_pels)
+                continue;
+
+            srow = ctx->overlay_bits + ((size_t)sy * (size_t)ctx->row_stride);
+            drow = ctx->canvas       + ((size_t)ty * (size_t)ctx->row_stride);
+
+            for (sb = 0; sb < ctx->row_stride; sb++)
+            {
+                BYTE b = srow[sb];
+                int  bit;
+
+                if (!b)
+                    continue;
+
+                for (bit = 0; bit < 8; bit++)
+                {
+                    if (b & (0x80 >> bit))
+                    {
+                        int tx = (sb * 8) + bit + dx;
+                        if (tx >= 0 && tx < ctx->width_pels)
+                            drow[tx >> 3] |= (BYTE)(0x80 >> (tx & 7));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /*-------------------------------------------------------------------*/

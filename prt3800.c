@@ -54,6 +54,10 @@ static PARSER prt3800_ptab[] =
     { "nosenseid", NULL            },
     { "paper",     PARSER_STR_TYPE },
     { "flash",     PARSER_STR_TYPE },
+    { "xoffset",   PARSER_STR_TYPE },
+    { "yoffset",   PARSER_STR_TYPE },
+    { "flashx",    PARSER_STR_TYPE },
+    { "flashy",    PARSER_STR_TYPE },
     { NULL,        NULL            }
 };
 
@@ -66,8 +70,53 @@ enum
     PRT3800_KW_NOTRC,
     PRT3800_KW_NOSENSEID,
     PRT3800_KW_PAPER,
-    PRT3800_KW_FLASH
+    PRT3800_KW_FLASH,
+    PRT3800_KW_XOFFSET,
+    PRT3800_KW_YOFFSET,
+    PRT3800_KW_FLASHX,
+    PRT3800_KW_FLASHY
 };
+
+/*-------------------------------------------------------------------*/
+/* Helper: Parse signed registration offset (pels, "in", or "mm")    */
+/*-------------------------------------------------------------------*/
+static int prt3800_parse_offset( const char *str, int dpi, int *out_pels )
+{
+    double val = 0.0;
+    char  *end = NULL;
+    double pels;
+
+    if (!str || !*str || !out_pels)
+        return -1;
+
+    val = strtod( str, &end );
+    if (end == str)
+        return -1;
+
+    while (*end && isspace( (unsigned char)*end ))
+        end++;
+
+    if (*end == '\0' || strcasecmp( end, "pels" ) == 0 ||
+        strcasecmp( end, "pel" ) == 0 || strcasecmp( end, "px" ) == 0)
+    {
+        pels = val;
+    }
+    else if (strcasecmp( end, "in" ) == 0)
+    {
+        pels = val * (double)dpi;
+    }
+    else if (strcasecmp( end, "mm" ) == 0)
+    {
+        pels = (val / 25.4) * (double)dpi;
+    }
+    else
+    {
+        return -1;
+    }
+
+    *out_pels = (int)((pels >= 0.0) ? (pels + 0.5) : (pels - 0.5));
+    return 0;
+}
 
 /*-------------------------------------------------------------------*/
 /* Helper: Check whether a path refers to an existing directory      */
@@ -481,6 +530,46 @@ static int prt3800_init_handler( DEVBLK *dev, int argc, char *argv[] )
             case PRT3800_KW_FLASH:
                 STRLCPY( ctx->overlay_name, res.text );
                 break;
+
+            case PRT3800_KW_XOFFSET:
+                if (prt3800_parse_offset( res.text, PRT3800_H_DPI,
+                                          &ctx->x_offset_pels ) < 0)
+                {
+                    WRMSG( HHC01012, "E", LCSS_DEVNUM, argv[i] );
+                    free( ctx );
+                    return -1;
+                }
+                break;
+
+            case PRT3800_KW_YOFFSET:
+                if (prt3800_parse_offset( res.text, PRT3800_V_DPI,
+                                          &ctx->y_offset_pels ) < 0)
+                {
+                    WRMSG( HHC01012, "E", LCSS_DEVNUM, argv[i] );
+                    free( ctx );
+                    return -1;
+                }
+                break;
+
+            case PRT3800_KW_FLASHX:
+                if (prt3800_parse_offset( res.text, PRT3800_H_DPI,
+                                          &ctx->flash_x_pels ) < 0)
+                {
+                    WRMSG( HHC01012, "E", LCSS_DEVNUM, argv[i] );
+                    free( ctx );
+                    return -1;
+                }
+                break;
+
+            case PRT3800_KW_FLASHY:
+                if (prt3800_parse_offset( res.text, PRT3800_V_DPI,
+                                          &ctx->flash_y_pels ) < 0)
+                {
+                    WRMSG( HHC01012, "E", LCSS_DEVNUM, argv[i] );
+                    free( ctx );
+                    return -1;
+                }
+                break;
         }
     }
 
@@ -542,15 +631,29 @@ static void prt3800_query_device( DEVBLK *dev, char **devclass,
         return;
     }
 
-    snprintf( buffer, buflen,
-              "%s [3800-1 PDF%s wcgm=%d %s%s%s pages=%u]",
-              filename,
-              ctx->is_dir_mode ? "/dir" : "",
-              ctx->num_wcgms,
-              ctx->has_bts ? "bts" : "cfs",
-              ctx->overlay_loaded ? " flash=" : "",
-              ctx->overlay_loaded ? ctx->overlay_name : "",
-              (unsigned)ctx->pages_stacked );
+    {
+        char offstr[64];
+        offstr[0] = '\0';
+        if (ctx->x_offset_pels || ctx->y_offset_pels ||
+            ctx->flash_x_pels  || ctx->flash_y_pels)
+        {
+            snprintf( offstr, sizeof(offstr),
+                      " off=(%+d,%+d) foff=(%+d,%+d)",
+                      ctx->x_offset_pels, ctx->y_offset_pels,
+                      ctx->flash_x_pels,  ctx->flash_y_pels );
+        }
+
+        snprintf( buffer, buflen,
+                  "%s [3800-1 PDF%s wcgm=%d %s%s%s%s pages=%u]",
+                  filename,
+                  ctx->is_dir_mode ? "/dir" : "",
+                  ctx->num_wcgms,
+                  ctx->has_bts ? "bts" : "cfs",
+                  ctx->overlay_loaded ? " flash=" : "",
+                  ctx->overlay_loaded ? ctx->overlay_name : "",
+                  offstr,
+                  (unsigned)ctx->pages_stacked );
+    }
 }
 
 /*-------------------------------------------------------------------*/

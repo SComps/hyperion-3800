@@ -169,6 +169,10 @@ typedef struct _PRT3800_CTX {
     int     width_pels;                 /* Canvas width in H pels    */
     int     height_pels;                /* Canvas height in V pels   */
     int     row_stride;                 /* Bytes per scanline        */
+    int     x_offset_pels;              /* Text H offset (+R / -L)   */
+    int     y_offset_pels;              /* Text V offset (+D / -U)   */
+    int     flash_x_pels;               /* Overlay H offset (+R/-L)  */
+    int     flash_y_pels;               /* Overlay V offset (+D/-U)  */
 
     /* Dynamic printer subsystem state */
     PRT3800_WCGM     wcgm[PRT3800_MAX_WCGMS];
