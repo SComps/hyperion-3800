@@ -253,6 +253,50 @@ runtest 1
 r C80.2
 *Want "Test 9B Sense INTREQ+HOPPER_EMP" 4002
 
+#----------------------------------------------------------------------
+# TEST 10: Fresh Diskette DDR1 Labels (Track 0 Sectors 8..26) & 0x2F
+#----------------------------------------------------------------------
+detach  001F
+attach  001F  3540  "3540test.d3540"
+
+# 10A: Define Operation (0x2F) accepted with CE|DE
+r 640=00000000
+r 500=2F00064020000004      # Define Operation (4-byte parm, SLI)
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 10A Define Op 2F CSW" 0C000000
+
+# 10B: Track 0 Sector 8 on fresh diskette raises UX (DDAM set)
+r 648=0000000008            # ID Track 0 Sector 8 (DDR1)
+r 500=0700060040000006      # Seek Track 0
+r 508=3100064840000005      # Search ID Equal (0,8)
+r 510=0800050800000000      # TIC 0x508
+r 518=06000D0020000080      # Read Data -> expect UX
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 10B DDR1 Read UX" 0D000000
+
+# 10C: Read Data & Deleted (0x0E) on Sector 8 returns "DDR1" (C4C4D9F1)
+r 500=0700060040000006      # Seek Track 0
+r 508=3100064840000005      # Search ID Equal (0,8)
+r 510=0800050800000000      # TIC 0x508
+r 518=0E000D0020000080      # Read Data & Deleted 128 bytes -> 0xD00
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 10C DDR1 Read Deleted CSW" 0C000000
+*Compare
+r D00.4
+*Want "Test 10C DDR1 Signature" C4C4D9F1
+
 detach  001F
 
 *Done

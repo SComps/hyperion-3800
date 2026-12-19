@@ -150,7 +150,8 @@ static void dsk3540_extract_volser( DSK3540_CTX *ctx )
 
 /*-------------------------------------------------------------------*/
 /* Helper: Initialize a blank IBM Diskette 1 (Basic Data Exchange)   */
-/*         Track 0 Sector 5 = ERMAP, Sector 7 = VOL1, 8..26 = HDR1   */
+/*         Track 0 Sector 5 = ERMAP, Sector 7 = VOL1,                */
+/*         Sectors 8..26 = DDR1 (deleted data set labels, DDAM set)  */
 /*-------------------------------------------------------------------*/
 static void dsk3540_format_blank_diskette( DSK3540_CTX *ctx,
                                            const char *volser )
@@ -188,6 +189,17 @@ static void dsk3540_format_blank_diskette( DSK3540_CTX *ctx,
     for (i = 0; i < 6; i++)
         sec7[4 + i] = host_to_guest( (BYTE)vbuf[i] );
     sec7[79] = host_to_guest( 'W' );    /* Basic Data Exchange label */
+
+    /* Sectors 8..26: deleted data set labels (DDR1, DDAM set) */
+    for (i = 8; i <= DSK3540_SECTORS; i++)
+    {
+        BYTE *s = ctx->data + ((i - 1) * DSK3540_SECSIZE);
+        s[0] = host_to_guest( 'D' );
+        s[1] = host_to_guest( 'D' );
+        s[2] = host_to_guest( 'R' );
+        s[3] = host_to_guest( '1' );
+        ctx->ddam[i - 1] = DSK3540_SECFLG_DDAM;   /* track 0 -> index i-1 */
+    }
 
     ctx->dirty = 1;
     dsk3540_extract_volser( ctx );
@@ -813,6 +825,14 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
             dsk3540_advance_sector( ctx );
 
             *residual = count - num;
+            *unitstat = CSW_CE | CSW_DE;
+            break;
+
+        /*-----------------------------------------------------------*/
+        /* Define Operation (0x2F)                                   */
+        /*-----------------------------------------------------------*/
+        case CCW3540_DEFINE_OP:
+            *residual = 0;
             *unitstat = CSW_CE | CSW_DE;
             break;
 
