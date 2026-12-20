@@ -15,6 +15,7 @@
 /*     per-sector DDAM/metadata flags, and 256 KB sector data        */
 /*   - Transparent backward compatibility with plain 256 KB .img     */
 /*   - Up to 20 stacked diskette images in the autoloader hopper     */
+/*     (listed inline or loaded from a 'hopper=<manifest>' file)     */
 /*   - Optional 'init=VOLSER' blank Diskette 1 VOL1/HDR1 formatter   */
 /*   - Optional 'ro' write-protect, 'raw', and 'debug' CCW tracing   */
 /*-------------------------------------------------------------------*/
@@ -59,6 +60,7 @@ static PARSER dsk3540_ptab[] =
     { "raw",    NULL            },
     { "debug",  NULL            },
     { "init",   PARSER_STR_TYPE },
+    { "hopper", PARSER_STR_TYPE },
     { NULL,     NULL            }
 };
 
@@ -68,7 +70,8 @@ enum
     DSK3540_KW_RW,
     DSK3540_KW_RAW,
     DSK3540_KW_DEBUG,
-    DSK3540_KW_INIT
+    DSK3540_KW_INIT,
+    DSK3540_KW_HOPPER
 };
 
 /*-------------------------------------------------------------------*/
@@ -445,6 +448,93 @@ static void dsk3540_log_ccw( DSK3540_CTX *ctx, BYTE code, BYTE flags,
 }
 
 /*-------------------------------------------------------------------*/
+/* Helper: Load diskette paths from a hopper manifest file           */
+/*         Blank lines and '#' / '*' comment lines are ignored.      */
+/*         Optional surrounding double quotes are stripped.          */
+/*-------------------------------------------------------------------*/
+static int dsk3540_load_hopper_manifest( DSK3540_CTX *ctx,
+                                         const char *manifest_path )
+{
+    char  clean[PATH_MAX + 1];
+    char  mpath[PATH_MAX + 1];
+    char  line[PATH_MAX + 64];
+    FILE *fp;
+    int   added = 0;
+    size_t mlen;
+
+    /* Strip any stray leading/trailing double quotes (e.g. hopper="file") */
+    while (*manifest_path == '"')
+        manifest_path++;
+    STRLCPY( clean, manifest_path );
+    mlen = strlen( clean );
+    while (mlen > 0 && clean[mlen - 1] == '"')
+        clean[--mlen] = '\0';
+
+    hostpath( mpath, clean, sizeof(mpath) );
+    fp = fopen( mpath, "r" );
+    if (!fp)
+    {
+        logmsg( "HHC3540E %4.4X: Cannot open hopper manifest '%s': %s\n",
+                ctx->dev->devnum, mpath, strerror( errno ) );
+        return -1;
+    }
+
+    while (fgets( line, sizeof(line), fp ))
+    {
+        char   *p = line;
+        size_t  len;
+        char    hpath[PATH_MAX + 1];
+
+        /* Trim leading whitespace */
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+            p++;
+
+        /* Trim trailing whitespace */
+        len = strlen( p );
+        while (len > 0 && (p[len - 1] == ' '  || p[len - 1] == '\t' ||
+                           p[len - 1] == '\r' || p[len - 1] == '\n'))
+            p[--len] = '\0';
+
+        /* Skip empty lines and comments (# or *) */
+        if (len == 0 || p[0] == '#' || p[0] == '*')
+            continue;
+
+        /* Strip optional surrounding double quotes */
+        if (len >= 2 && p[0] == '"' && p[len - 1] == '"')
+        {
+            p[len - 1] = '\0';
+            p++;
+            len -= 2;
+            if (len == 0)
+                continue;
+        }
+
+        if (ctx->hopper_count < DSK3540_MAX_HOPPER)
+        {
+            hostpath( hpath, p, sizeof(hpath) );
+            STRLCPY( ctx->hopper[ctx->hopper_count], hpath );
+            ctx->hopper_count++;
+            added++;
+        }
+        else
+        {
+            logmsg( "HHC3540W %4.4X: Hopper full (%d max), ignoring '%s'\n",
+                    ctx->dev->devnum, DSK3540_MAX_HOPPER, p );
+        }
+    }
+
+    fclose( fp );
+
+    if (added == 0)
+    {
+        logmsg( "HHC3540W %4.4X: Hopper manifest '%s' contained no diskette entries\n",
+                ctx->dev->devnum, mpath );
+    }
+
+    return 0;
+}
+
+/*-------------------------------------------------------------------*/
 /* Device Initialization Handler                                     */
 /*-------------------------------------------------------------------*/
 static int dsk3540_init_handler( DEVBLK *dev, int argc, char *argv[] )
@@ -468,8 +558,8 @@ static int dsk3540_init_handler( DEVBLK *dev, int argc, char *argv[] )
     ctx->cur_sector = 1;
     init_volser[0]  = '\0';
 
-    /* Parse arguments: keywords (ro, rw, debug, init=VOLSER) and    */
-    /* up to 20 diskette image paths for the autoloader hopper.      */
+    /* Parse arguments: keywords (ro, rw, raw, debug, init=VOLSER,   */
+    /* hopper=MANIFEST) and up to 20 diskette image paths.           */
     for (i = 0; i < argc; i++)
     {
         rc = parser( dsk3540_ptab, argv[i], &res );
@@ -483,6 +573,16 @@ static int dsk3540_init_handler( DEVBLK *dev, int argc, char *argv[] )
             ctx->debug = 1;
         else if (rc == DSK3540_KW_INIT && res.text[0])
             STRLCPY( init_volser, res.text );
+        else if (rc == DSK3540_KW_HOPPER && res.text[0])
+        {
+            if (dsk3540_load_hopper_manifest( ctx, res.text ) < 0)
+            {
+                free( ctx );
+                dev->dev_data = NULL;
+                dev->fd       = -1;
+                return -1;
+            }
+        }
         else if (ctx->hopper_count < DSK3540_MAX_HOPPER)
         {
             char hpath[PATH_MAX + 1];

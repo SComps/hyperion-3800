@@ -301,6 +301,63 @@ r 44.4
 r D00.4
 *Want "Test 10C DDR1 Signature" C4C4D9F1
 
+#----------------------------------------------------------------------
+# TEST 11: Hopper Manifest File (hopper=3540hop.lst)
+#          Tests '#' and '*' comments, blank lines, quoted paths,
+#          initial load (#1 = TST354), CCW 0x17 feed (#2 = HOP002),
+#          and hopper exhaustion (UX + Sense 4002).
+#----------------------------------------------------------------------
+detach  001F
+attach  001F  3540  hopper="3540hop.lst"
+
+# 11A: Read VOL1 of diskette #1 (TST354) loaded from manifest
+r 500=0700060040000006      # Seek Track 0
+r 508=3100060840000005      # Search ID Equal (0,7)
+r 510=0800050800000000      # TIC 0x508
+r 518=06000D8020000080      # Read VOL1 -> 0xD80
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 11A Manifest Disk1 CSW" 0C000000
+*Compare
+r D80.A
+*Want "Test 11A VOL1TST354" E5D6D3F1 E3E2E3F3 F5F4
+
+# 11B: Feed (0x17) -> advances to diskette #2 (HOP002) from manifest
+r 500=1700000060000001      # Feed 0x17 (CC|SLI)
+r 508=0700060040000006      # Seek Track 0
+r 510=3100060840000005      # Search ID Equal (0,7)
+r 518=0800051000000000      # TIC 0x510
+r 520=06000E0020000080      # Read VOL1 -> 0xE00
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 11B Manifest Feed+Read CSW" 0C000000
+*Compare
+r E00.A
+*Want "Test 11B VOL1HOP002" E5D6D3F1 C8D6D7F0 F0F2
+
+# 11C: Second Feed (0x17) -> hopper exhausted -> UX + Sense 4002
+r 500=1700000020000001      # Feed 0x17 (SLI)
+
+runtest 1
+
+*Compare
+r 44.4
+*Want "Test 11C Manifest Hopper Empty UX" 0D000000
+
+r 500=04000E8020000002      # Sense 2 bytes -> 0xE80
+
+runtest 1
+
+*Compare
+r E80.2
+*Want "Test 11C Sense INTREQ+HOPPER_EMP" 4002
+
 detach  001F
 
 *Done

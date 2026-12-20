@@ -120,6 +120,7 @@ Emulates an IBM 3540 Diskette Input/Output Unit (Models B1 single-drive and B2 d
 | Option | Values / Syntax | Default | Description |
 | :--- | :--- | :---: | :--- |
 | `<file1> ... <file20>` | Up to 20 file paths | *(empty drive)* | Diskette image files in the autoloader hopper. Host `Feed` / `Eject` CCWs (`0x17`, `0x23`, `0x33`, `0x43`, `0x63`) flush the current diskette and advance to the next hopper slot. |
+| `hopper=<manifest>` | Path to text manifest file | *(none)* | Loads up to 20 diskette image paths (one per line) into the autoloader hopper. Blank lines and `#` / `*` comment lines are ignored; optional surrounding `"..."` quotes are supported for paths with spaces. Can be combined with inline image paths up to the 20-diskette hopper limit. |
 | `init=<VOLSER>` | 1–6 char VOLSER (uppercase EBCDIC) | *(none)* | If `<image1>` does not exist on disk, automatically creates and formats a blank IBM Diskette 1 Basic Data Exchange volume: Track 0 Sector 5 (`ERMAP`), Track 0 Sector 7 (`VOL1` + 6-char EBCDIC VOLSER, space-padded), and Track 0 Sectors 8–26 (`DDR1` empty directory entries with normal DAM). Ignored if `<image1>` already exists. |
 | `raw` | *(flag)* | *(off — uses `.d3540`)* | When combined with `init=<VOLSER>`, creates a plain 256,256-byte raw `.img` file instead of the 258,368-byte `H3540DSK` `.d3540` container. Existing files are always format auto-detected regardless of `raw`. |
 | `rw` | *(flag)* | **Default** | Mounts the drive read-write. Writes are flushed back to the host image file on eject, `devinit`, or detach/shutdown. |
@@ -131,6 +132,7 @@ Emulates an IBM 3540 Diskette Input/Output Unit (Models B1 single-drive and B2 d
 ```text
 devlist 001C                                      # Show image format, VOLSER, track/sector, RO/RW, hopper slot
 devinit 001C diskettes/e2e001.d3540 init=E2E001   # Hot-swap (and auto-format if missing) diskette in 001C
+devinit 001C hopper=diskettes/batch.lst           # Load up to 20 diskettes from a hopper manifest file
 devinit 001C diskettes/archive.d3540 ro           # Hot-swap a write-protected diskette
 devinit 001C                                      # Eject diskette (flushes changes and leaves drive empty)
 detach 001C                                       # Flush image and detach drive
@@ -149,8 +151,17 @@ detach 001C                                       # Flush image and detach drive
 # Read-only existing diskette (auto-detects .d3540 or 256 KB raw .img)
 001C  3540  diskettes/archive.d3540 ro
 
-# Multi-diskette autoloader hopper (Feed CCW advances disk1 -> disk2 -> disk3)
+# Multi-diskette autoloader hopper (inline — Feed CCW advances disk1 -> disk2 -> disk3)
 001C  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
+
+# Multi-diskette autoloader hopper loaded from a manifest file (up to 20 diskettes)
+001C  3540  hopper=diskettes/batch.lst
+
+# Example diskettes/batch.lst manifest:
+#   # Monthly payroll batch (comments start with # or *)
+#   diskettes/payroll_01.d3540
+#   diskettes/payroll_02.d3540
+#   "diskettes/payroll archive 03.d3540"
 
 # Create a plain 256,256-byte raw image instead of .d3540 container
 001C  3540  diskettes/rawvol.img init=RAWVOL raw

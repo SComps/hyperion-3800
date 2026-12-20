@@ -1,12 +1,10 @@
 # IBM 3540 Diskette Input/Output Unit (`hdt3540`) — MVS 3.8J / TK5 Guide
 
-> **Branch:** `feature/3540-diskette` (isolated from `master` so you can back out anytime with `git checkout master`).
-
 ---
 
 ## 1. Hercules Configuration (`hercules.cnf`)
 
-Add a `3540` device entry (e.g., at unit address `001C`, avoiding TK5's `000F` 1403 printer and `001F` 3215 console; or `001C`/`001D` for a Model B2):
+Add a `3540` device entry (default Option B channel layout: `001C` and `001D` on Channel 0 Byte Multiplexer):
 
 ```text
 # Single 3540 drive with auto-formatted single-file .d3540 image + CCW trace
@@ -15,8 +13,11 @@ Add a `3540` device entry (e.g., at unit address `001C`, avoiding TK5's `000F` 1
 # Read-only existing diskette (auto-detects .d3540 or plain 256 KB raw .img)
 001C  3540  diskettes/vol001.d3540 ro
 
-# Multi-diskette autoloader hopper (up to 20 diskettes; Feed CCW advances)
+# Multi-diskette autoloader hopper inline (up to 20 diskettes; Feed CCW advances)
 001C  3540  diskettes/disk1.d3540 diskettes/disk2.d3540 diskettes/disk3.d3540
+
+# Multi-diskette autoloader hopper via manifest file (one path per line; # or * comments)
+001C  3540  hopper=diskettes/batch.lst
 ```
 
 ### Single-File `.d3540` Container Format (`H3540DSK` v1)
@@ -34,6 +35,7 @@ Plain 256,256-byte raw `.img` files remain transparently supported via magic-hea
 | Parameter | Description |
 | :--- | :--- |
 | `<file.d3540>` | Up to 20 diskette image paths (auto-detects `H3540DSK` single-file format or plain 256,256-byte raw `.img`). |
+| `hopper=<manifest>` | Text file listing up to 20 diskette image paths (one per line). Blank lines and `#` / `*` comments are ignored; optional `"..."` quotes supported for paths with spaces. |
 | `init=VOLSER` | If the first image file does not exist, automatically creates and formats a blank single-file `.d3540` IBM Basic Data Exchange diskette with Track 0 Sector 5 (`ERMAP`) and Sector 7 (`VOL1` + 6-char EBCDIC VOLSER). |
 | `raw` | With `init=VOLSER`, create a plain 256,256-byte raw image instead of `H3540DSK`. |
 | `ro` / `rw` | Write-protect (read-only) or read-write (default `rw`). |
@@ -42,6 +44,7 @@ Plain 256,256-byte raw `.img` files remain transparently supported via magic-hea
 ### Hot-Swap from Hercules Console
 ```text
 devinit 001C diskettes/vol002.d3540
+devinit 001C hopper=diskettes/batch.lst
 ```
 
 ---
@@ -65,13 +68,9 @@ All runtime modifications land on **`TK5RES`** (`SYS1.NUCLEUS`, `SYS1.IMAGELIB`,
      - `IEBDISKT`: removes `,DESC=7` from 4 `WTOR` macros (rejected by TK5's `SYS1.MACLIB(WTOR)`).
      - `IOEDKWTR`: inserts `ST @14,SSIBPTR` at seq `00669500` (fixes IBM APAR `@ZA29643` regression that caused `SVC 99` `0478` on `DALSSREQ`).
    - Assembles & links `IEBDISKT`, `IOEDKRDR` (`ALIAS IEBDKRDR`), and `IOEDKWTR` (`ALIAS IEBDKWTR`) with `AC=1` into APF-authorized `SYS1.LINKLIB`.
-   - Idempotently updates `SYS1.SYSGEN.CNTL(IOGEN)` with both `PRT01E` (`3800`) and `DSK01C` (`3540`) and submits one combined `A0611GEN` job (Stage 1 + SMP4 `MINIGEN` + `AMASPZAP` adding `IEBDKWTR` with `PPTKEY1` to `SYS1.LPALIB(IEFSD060)` CSECT `IEFSDPPT` at offset `00E0`).
+   - Idempotently updates `SYS1.SYSGEN.CNTL(IOGEN)` with `01C`/`01D` (`3540`) and `11E`/`11F` (`3800`), configures `STARTSTD`, `SHUTNOW`, and `JES2PARM`, and submits one combined `A0611GEN` job (Stage 1 + SMP4 `MINIGEN` + `AMASPZAP` adding `IEBDKWTR` with `PPTKEY1` to `SYS1.LPALIB(IEFSD060)` CSECT `IEFSDPPT` at offset `00E0`).
 3. Wait for `INSTBOTH` and `A0611GEN` to finish (`RC=0000`/`0004`).
-4. Shut down (`/S SHUTDOWN`), ensure `conf/tk5.cnf` has `001C 3540 ...` and `001E 3800 ...`, re-IPL with `/R 00,CLPA` (required to load the new LPA modules and `IEFSDPPT`), and run:
-   ```text
-   /V 01C,ONLINE
-   /V 01E,ONLINE
-   ```
+4. Shut down (`/S SHUTDOWN`), ensure `conf/tk5.cnf` has `001C`/`001D` (`3540`) and `011E` (`3800`), and re-IPL with `/R 00,CLPA` (required to load the new LPA modules and `IEFSDPPT`). `STARTSTD` automatically varies `01C`/`01D` online and starts `PRINTER4` (`11E`).
 
 ### Option B: Individual 3540-Only JCLs
 If you only want to install or rebuild individual 3540 pieces:
@@ -90,11 +89,11 @@ If you only want to install or rebuild individual 3540 pieces:
    devinit 001C diskettes/e2e001.d3540 init=E2E001
    /V 01C,ONLINE
    ```
-2. **Write to JES2 Class D with `DSID=TEST01`** — submit [tk5_e2e_1_write.jcl](jcl/tk5_e2e_1_write.jcl):
+2. **Write to JES2 Class W with `DSID=TEST01`** — submit [tk5_e2e_1_write.jcl](jcl/tk5_e2e_1_write.jcl):
    ```text
    devinit 000C E:\forks\hyperion-3800\3540\jcl\tk5_e2e_1_write.jcl
    ```
-3. **Flush Class D spool to 3540 diskette (`01C`)** — start the IBM 3540 Diskette Writer STC:
+3. **Flush Class W spool to 3540 diskette (`01C`)** — start the IBM 3540 Diskette Writer STC:
    ```text
    /S DSKWTR
    ```
