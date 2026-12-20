@@ -151,7 +151,7 @@ static void dsk3540_extract_volser( DSK3540_CTX *ctx )
 /*-------------------------------------------------------------------*/
 /* Helper: Initialize a blank IBM Diskette 1 (Basic Data Exchange)   */
 /*         Track 0 Sector 5 = ERMAP, Sector 7 = VOL1,                */
-/*         Sectors 8..26 = DDR1 (deleted data set labels, DDAM set)  */
+/*         Sectors 8..26 = DDR1 (normal DAM; logical 'D' deleted)    */
 /*-------------------------------------------------------------------*/
 static void dsk3540_format_blank_diskette( DSK3540_CTX *ctx,
                                            const char *volser )
@@ -190,7 +190,10 @@ static void dsk3540_format_blank_diskette( DSK3540_CTX *ctx,
         sec7[4 + i] = host_to_guest( (BYTE)vbuf[i] );
     sec7[79] = host_to_guest( 'W' );    /* Basic Data Exchange label */
 
-    /* Sectors 8..26: deleted data set labels (DDR1, DDAM set) */
+    /* Sectors 8..26: deleted data set labels (DDR1, normal DAM —     */
+    /* real IBM Diskette 1 Track 0 DDR1 labels do NOT set hardware    */
+    /* DDAM; IEBDISKT reads them with CCW 06 expecting stat 0C00 and  */
+    /* checks byte 0 == 'D' to recognize deleted directory entries)   */
     for (i = 8; i <= DSK3540_SECTORS; i++)
     {
         BYTE *s = ctx->data + ((i - 1) * DSK3540_SECSIZE);
@@ -198,7 +201,6 @@ static void dsk3540_format_blank_diskette( DSK3540_CTX *ctx,
         s[1] = host_to_guest( 'D' );
         s[2] = host_to_guest( 'R' );
         s[3] = host_to_guest( '1' );
-        ctx->ddam[i - 1] = DSK3540_SECFLG_DDAM;   /* track 0 -> index i-1 */
     }
 
     ctx->dirty = 1;
@@ -639,7 +641,7 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
         case CCW3540_SEEK:
         {
             int trk = -1;
-            int sec = ctx->cur_sector;
+            int sec = 1;    /* Default to sector 1 when seek omits/zeros sector */
 
             if (count >= 6)
             {
@@ -782,6 +784,7 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
         case CCW3540_WRITE_DATA:
         case CCW3540_WRITE_SEQ:
         case CCW3540_WRITE_DATA_VER:
+        case CCW3540_WRITE_CNTL:
         case CCW3540_WRITE_DELETED:
         case CCW3540_WRITE_DEL_VER:
             if (ctx->readonly)
@@ -839,6 +842,7 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
         /*-----------------------------------------------------------*/
         /* Feed / Select Stacker (Autoloader Advance)                */
         /*-----------------------------------------------------------*/
+        case CCW3540_FEED_0:
         case CCW3540_FEED_1:
         case CCW3540_FEED_2:
         case CCW3540_FEED_3:

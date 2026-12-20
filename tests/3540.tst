@@ -269,18 +269,22 @@ runtest 1
 r 44.4
 *Want "Test 10A Define Op 2F CSW" 0C000000
 
-# 10B: Track 0 Sector 8 on fresh diskette raises UX (DDAM set)
+# 10B: Track 0 Sector 8 on fresh diskette is DDR1 with normal DAM (0C000000)
+#      (Real IBM IEBDISKT reads Track 0 DDR1 with CCW 06 expecting 0C00)
 r 648=0000000008            # ID Track 0 Sector 8 (DDR1)
 r 500=0700060040000006      # Seek Track 0
 r 508=3100064840000005      # Search ID Equal (0,8)
 r 510=0800050800000000      # TIC 0x508
-r 518=06000D0020000080      # Read Data -> expect UX
+r 518=06000D0020000080      # Read Data -> expect normal 0C00
 
 runtest 1
 
 *Compare
 r 44.4
-*Want "Test 10B DDR1 Read UX" 0D000000
+*Want "Test 10B DDR1 Read Normal CSW" 0C000000
+*Compare
+r D00.4
+*Want "Test 10B DDR1 Signature" C4C4D9F1
 
 # 10C: Read Data & Deleted (0x0E) on Sector 8 returns "DDR1" (C4C4D9F1)
 r 500=0700060040000006      # Seek Track 0

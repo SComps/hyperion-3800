@@ -1,0 +1,623 @@
+//INSTBOTH JOB (01),'INSTALL 3800+3540',CLASS=A,MSGCLASS=A,
+//             REGION=4096K,USER=HERC01,PASSWORD=CUL8TR,NOTIFY=HERC01
+//*===================================================================*
+//* ONE-AND-DONE TK5 INSTALLER: IBM 3800-1 + IBM 3540 DISKETTE DRIVE  *
+//*                                                                   *
+//* ALL RUNTIME MODIFICATIONS LAND ON TK5RES:                         *
+//*   - SYS1.NUCLEUS(IEANUC01)   : 3540 (01C,01D) + 3800 (11E,11F)    *
+//*   - SYS1.IMAGELIB            : 3800 FCB3STD3 and FCB36            *
+//*   - SYS1.LPALIB              : IGE0002C, IGG019VV, IGG019VW       *
+//*   - SYS1.LPALIB(IEFSD060)    : IEFSDPPT entry for IEBDKWTR (KEY1) *
+//*   - SYS1.LINKLIB             : IEBDISKT, IOEDKRDR/IEBDKRDR,       *
+//*                                IOEDKWTR/IEBDKWTR (AC=1, APF)      *
+//*   - SYS1.PROCLIB(DSKWTR)     : 3540 Diskette Writer STC PROC      *
+//*   - SYS1.PARMLIB(STARTSTD)   : Auto-vary 01C/01D online & $SPRT4  *
+//*   - SYS1.PARMLIB(SHUTNOW)    : Auto-drain $P PRT4 on shutdown     *
+//*   - SYS1.JES2PARM(JES2PARM)  : &NUMPRTS=4 + PRINTER4 (UNIT=11E)   *
+//*                                                                   *
+//* NON-INTRUSIVE: MVSSRC.SYM202.F23 is NEVER modified; IEBDISKT and  *
+//* IOEDKWTR are patched in a temporary PDS (&&PATCHSRC) during build.*
+//*                                                                   *
+//* PREREQUISITE: TK5 MVS Source (SRCCBT / SRC001) volume containing  *
+//*   MVSSRC.SYM202.F23 must be mounted. Step 0 (CHKSRC) verifies     *
+//*   this before any changes are made to TK5RES.                     *
+//*                                                                   *
+//* HOW TO RUN (FROM HERCULES CONSOLE ON STOCK TK5):                  *
+//*   1. devinit 000C E:\forks\hyperion-3800\tk5_install_3800_3540.jcl*
+//*   2. Wait for INSTBOTH and auto-submitted A0611GEN to finish      *
+//*      (RC=0000/0004).                                              *
+//*   3. Shut down MVS (/S SHUTDOWN).                                 *
+//*   4. Ensure conf/tk5.cnf has the devices (Ch 0: 3540, Ch 1: 3800):*
+//*        001C  3540  diskettes/vol001.d3540 init=VOL001             *
+//*        001D  3540  diskettes/vol002.d3540 init=VOL002             *
+//*        011E  3800  prt3800/ wcgm=4 bts paper=14.875x11            *
+//*        011F  3800  prt3800_2/ wcgm=4 bts paper=14.875x11          *
+//*   5. Re-IPL and reply /R 00,CLPA so LPA loads the new modules     *
+//*      and updated IEFSDPPT.                                        *
+//*   6. STARTSTD automatically varies 01C/01D online & starts PRT4.  *
+//*===================================================================*
+//*
+//* INLINE PROCS FOR ASSEMBLING 3540 LPA AND UTILITY MODULES
+//*
+//ASMLPA   PROC SRC='MVSSRC.SYM202.F23',MEM=
+//ASM      EXEC PGM=IFOX00,COND=(4,LT),PARM='NODECK,LOAD'
+//SYSLIB   DD  DSN=SYS1.MACLIB,DISP=SHR
+//         DD  DSN=SYS1.AMODGEN,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(CYL,(5,2))
+//SYSUT2   DD  UNIT=SYSDA,SPACE=(CYL,(5,2))
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(CYL,(5,2))
+//SYSPRINT DD  SYSOUT=A
+//SYSGO    DD  DSN=&&LPAOBJ,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(5,5)),
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//SYSIN    DD  DSN=&SRC(&MEM),DISP=SHR
+//LKED     EXEC PGM=IEWL,COND=(4,LT),
+//             PARM='LIST,MAP,XREF,RENT,REUS,REFR,NCAL'
+//SYSLIN   DD  DSN=&&LPAOBJ,DISP=(OLD,DELETE)
+//SYSLMOD  DD  DSN=SYS1.LPALIB(&MEM),DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(CYL,(2,1))
+//SYSPRINT DD  SYSOUT=A
+//         PEND
+//*
+//ASMONLY  PROC SRC='MVSSRC.SYM202.F23',MEM=
+//ASM      EXEC PGM=IFOX00,COND=(4,LT),PARM='NODECK,LOAD'
+//SYSLIB   DD  DSN=SYS1.MACLIB,DISP=SHR
+//         DD  DSN=SYS1.AMODGEN,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(CYL,(5,2))
+//SYSUT2   DD  UNIT=SYSDA,SPACE=(CYL,(5,2))
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(CYL,(5,2))
+//SYSPRINT DD  SYSOUT=A
+//SYSGO    DD  DSN=&&OBJLIB(&MEM),DISP=(OLD,PASS)
+//SYSIN    DD  DSN=&SRC(&MEM),DISP=SHR
+//         PEND
+//*-------------------------------------------------------------------*
+//* STEP 0: PREREQUISITE CHECK - VERIFY MVSSRC.SYM202.F23 (SRCCBT)    *
+//*   Aborts before touching TK5RES if SRCCBT/SRC001 is not present.  *
+//*-------------------------------------------------------------------*
+//CHKSRC   EXEC PGM=IDCAMS
+//SYSPRINT DD  SYSOUT=A
+//SRC1     DD  DSN=MVSSRC.SYM202.F23(IEBDISKT),DISP=SHR
+//SRC2     DD  DSN=MVSSRC.SYM202.F23(IOEDKWTR),DISP=SHR
+//SRC3     DD  DSN=MVSSRC.SYM202.F23(IGE0002C),DISP=SHR
+//SYSIN    DD  *
+  PRINT INFILE(SRC1) COUNT(1)
+  PRINT INFILE(SRC2) COUNT(1)
+  PRINT INFILE(SRC3) COUNT(1)
+/*
+//*-------------------------------------------------------------------*
+//* STEP 1A: REMOVE STALE IEANUC08 & UNCATALOGED STAGE1 OUTPUT        *
+//*   Virgin TK5 ships with an uncataloged SYS1.STAGE1.IOGEN.OUTPUT   *
+//*   on TK5RES; scratching it prevents IEF253I duplicate-name error. *
+//*-------------------------------------------------------------------*
+//CLN08    EXEC PGM=IDCAMS,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  *
+  DELETE SYS1.NUCLEUS(IEANUC08)
+  DELETE SYS1.STAGE1.IOGEN.OUTPUT
+  SET MAXCC=0
+/*
+//CLNSTG1  EXEC PGM=IEFBR14,COND=(4,LT)
+//STG1OUT  DD  DSN=SYS1.STAGE1.IOGEN.OUTPUT,DISP=(MOD,DELETE),
+//             UNIT=3390,VOL=SER=TK5RES,SPACE=(TRK,(1,0))
+//*-------------------------------------------------------------------*
+//* STEP 1B: BACK UP IEANUC01 -> IEANUC09 AND COMPRESS SYS1.NUCLEUS   *
+//*-------------------------------------------------------------------*
+//BAKNUC   EXEC PGM=IEBCOPY,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(CYL,(2,2))
+//SYSUT4   DD  UNIT=SYSDA,SPACE=(CYL,(2,2))
+//NUC      DD  DSN=SYS1.NUCLEUS,DISP=SHR
+//TMPNUC   DD  DSN=&&TMPNUC,DISP=(NEW,DELETE),UNIT=SYSDA,
+//             SPACE=(CYL,(2,1,5)),DCB=SYS1.NUCLEUS
+//SYSIN    DD  *
+  COPY INDD=NUC,OUTDD=TMPNUC
+  SELECT MEMBER=(IEANUC01)
+  COPY INDD=TMPNUC,OUTDD=NUC
+  SELECT MEMBER=((IEANUC01,IEANUC09,R))
+  COPY INDD=NUC,OUTDD=NUC
+/*
+//*-------------------------------------------------------------------*
+//* STEP 2: CREATE 3800 FCB3STD3 AND FCB36 IN SYS1.IMAGELIB (TK5RES)  *
+//*-------------------------------------------------------------------*
+//MKFCB3   EXEC PGM=IEBIMAGE,COND=(4,LT)
+//SYSUT1   DD  DSN=SYS1.IMAGELIB,DISP=SHR
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  *
+  FCB  CH1=1,CH12=60,LPI=(6,60),SIZE=110
+  NAME STD3(R)
+  FCB  CH1=1,CH12=60,LPI=(6,60),SIZE=110
+  NAME 6(R)
+/*
+//*-------------------------------------------------------------------*
+//* STEP 2B: COPY CORE 3800 FONTS FROM SYS1.AOSD0 -> SYS1.IMAGELIB    *
+//*   Fits in stock TK5 SYS1.IMAGELIB without expanding it.           *
+//*-------------------------------------------------------------------*
+//COPY3800 EXEC PGM=IEBCOPY,COND=(4,LT),REGION=512K
+//SYSPRINT DD  SYSOUT=A
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(CYL,(1,1))
+//SYSUT4   DD  UNIT=SYSDA,SPACE=(CYL,(1,1))
+//AOSD0    DD  DISP=SHR,DSN=SYS1.AOSD0
+//IMAGELIB DD  DISP=SHR,DSN=SYS1.IMAGELIB
+//SYSIN    DD  *
+  COPY OUTDD=IMAGELIB,INDD=IMAGELIB
+  COPY OUTDD=IMAGELIB,INDD=AOSD0
+  S M=((XTB1GS10,,R),(XTB1GS12,,R),(XTB1GS15,,R))
+  S M=((XTB1TN,,R),(XTB1QN,,R),(XTB1DUMP,,R))
+  S M=((GRAF,,R),(GRAFSPC1,,R))
+  COPY OUTDD=IMAGELIB,INDD=AOSD0
+  S M=((XTB1GS10,XTB1GT10,R))
+/*
+//*-------------------------------------------------------------------*
+//* STEP 3: INSTALL DSKWTR STC PROC INTO SYS1.PROCLIB (TK5RES)        *
+//*-------------------------------------------------------------------*
+//INSTPROC EXEC PGM=IEBGENER,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DATA,DLM=XX
+//DSKWTR   PROC CLASS=D,UNIT=01C
+//WTR      EXEC PGM=IEBDKWTR,PARM='&CLASS'
+//IEFRDER  DD   UNIT=&UNIT
+XX
+//SYSUT2   DD  DSN=SYS1.PROCLIB(DSKWTR),DISP=SHR
+//*-------------------------------------------------------------------*
+//* STEP 3B: IDEMPOTENTLY UPDATE STARTSTD, SHUTNOW, AND JES2PARM      *
+//*   STARTSTD : adds CMD V 01C,ONLINE, CMD V 01D,ONLINE, CMD $SPRT4  *
+//*   SHUTNOW  : adds COM $P PRT4                                     *
+//*   JES2PARM : sets &NUMPRTS=4 and adds PRINTER4 (UNIT=11E,CLASS=E) *
+//*-------------------------------------------------------------------*
+//ASMPRM   EXEC PGM=IFOX00,COND=(4,LT),PARM='NODECK,LOAD'
+//SYSLIB   DD  DSN=SYS1.MACLIB,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(TRK,(10,10))
+//SYSUT2   DD  UNIT=SYSDA,SPACE=(TRK,(10,10))
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(TRK,(10,10))
+//SYSPRINT DD  SYSOUT=A
+//SYSGO    DD  DSN=&&POBJ,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(80,(100,50))
+//SYSIN    DD  *
+UPDPRM   CSECT
+         STM   R14,R12,12(R13)
+         LR    R12,R15
+         USING UPDPRM,R12
+         LA    R11,SAVEA
+         ST    R13,4(R11)
+         ST    R11,8(R13)
+         LR    R13,R11
+         SR    R5,R5               R5=1: SKIP PRINTER4 CONTINUATION
+         SR    R6,R6               R6=1: INSERT PRINTER4 AFTER NEXT
+         OPEN  (INMEM,(INPUT),OUTMEM,(OUTPUT))
+RLOOP    GET   INMEM,CARD
+         LTR   R5,R5
+         BZ    CHKSKP
+         SR    R5,R5
+         B     RLOOP
+CHKSKP   CLC   CARD(16),=CL16'CMD V 01C,ONLINE'
+         BE    RLOOP
+         CLC   CARD(16),=CL16'CMD V 01D,ONLINE'
+         BE    RLOOP
+         CLC   CARD(10),=CL10'CMD $SPRT4'
+         BE    RLOOP
+         CLC   CARD(11),=CL11'COM $P PRT4'
+         BE    RLOOP
+         CLC   CARD(8),=CL8'PRINTER4'
+         BNE   CHKNPR
+         CLI   CARD+71,C'+'
+         BNE   RLOOP
+         LA    R5,1
+         B     RLOOP
+CHKNPR   CLC   CARD(10),=CL10'&&NUMPRTS=3'
+         BNE   DOEMIT
+         MVI   CARD+9,C'4'
+DOEMIT   PUT   OUTMEM,CARD
+         LTR   R6,R6
+         BZ    CHKP3
+         SR    R6,R6
+         PUT   OUTMEM,PRT4L1
+         PUT   OUTMEM,PRT4L2
+         B     RLOOP
+CHKP3    CLC   CARD(8),=CL8'PRINTER3'
+         BNE   CHKV48
+         LA    R6,1
+         B     RLOOP
+CHKV48   CLC   CARD(16),=CL16'CMD V 480,ONLINE'
+         BNE   CHKSP3
+         PUT   OUTMEM,C01C
+         PUT   OUTMEM,C01D
+         B     RLOOP
+CHKSP3   CLC   CARD(10),=CL10'CMD $SPRT3'
+         BNE   CHKPP3
+         PUT   OUTMEM,CSPRT4
+         B     RLOOP
+CHKPP3   CLC   CARD(11),=CL11'COM $P PRT3'
+         BNE   RLOOP
+         PUT   OUTMEM,CPPRT4
+         B     RLOOP
+EOF      CLOSE (INMEM,,OUTMEM)
+         SR    R15,R15
+         L     R13,4(R13)
+         RETURN (14,12),RC=(15)
+C01C     DC    CL80'CMD V 01C,ONLINE'
+C01D     DC    CL80'CMD V 01D,ONLINE'
+CSPRT4   DC    CL80'CMD $SPRT4'
+CPPRT4   DC    CL80'COM $P PRT4'
+PRT4L1   DC    CL37'PRINTER4       UNIT=11E,CLASS=E,FCB=6'
+         DC    CL34',UCS=TN,NOBURST,'
+         DC    CL9'+'
+PRT4L2   DC    CL80'               AUTO,NOPAUSE,SEP,START'
+CARD     DC    CL80' '
+SAVEA    DC    18F'0'
+INMEM    DCB   DDNAME=INMEM,DSORG=PS,MACRF=GM,EODAD=EOF
+OUTMEM   DCB   DDNAME=OUTMEM,DSORG=PS,MACRF=PM,                        X
+               RECFM=FB,LRECL=80,BLKSIZE=3120
+R5       EQU   5
+R6       EQU   6
+R11      EQU   11
+R12      EQU   12
+R13      EQU   13
+R14      EQU   14
+R15      EQU   15
+         END   UPDPRM
+/*
+//LKEDPRM  EXEC PGM=IEWL,COND=(4,LT),PARM='LIST,MAP,LET'
+//SYSLIN   DD  DSN=&&POBJ,DISP=(OLD,DELETE)
+//SYSLMOD  DD  DSN=&&PLOAD(UPDPRM),DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(2,2,1))
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(TRK,(10,10))
+//SYSPRINT DD  SYSOUT=A
+//UPDSTD   EXEC PGM=*.LKEDPRM.SYSLMOD,COND=(4,LT)
+//INMEM    DD  DSN=SYS1.PARMLIB(STARTSTD),DISP=SHR
+//OUTMEM   DD  DSN=&&NEWST,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(2,2)),DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//SAVSTD   EXEC PGM=IEBGENER,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DSN=&&NEWST,DISP=(OLD,DELETE)
+//SYSUT2   DD  DSN=SYS1.PARMLIB(STARTSTD),DISP=SHR
+//UPDSHT   EXEC PGM=*.LKEDPRM.SYSLMOD,COND=(4,LT)
+//INMEM    DD  DSN=SYS1.PARMLIB(SHUTNOW),DISP=SHR
+//OUTMEM   DD  DSN=&&NEWSH,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(2,2)),DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//SAVSHT   EXEC PGM=IEBGENER,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DSN=&&NEWSH,DISP=(OLD,DELETE)
+//SYSUT2   DD  DSN=SYS1.PARMLIB(SHUTNOW),DISP=SHR
+//UPDJES   EXEC PGM=*.LKEDPRM.SYSLMOD,COND=(4,LT)
+//INMEM    DD  DSN=SYS1.JES2PARM(JES2PARM),DISP=SHR
+//OUTMEM   DD  DSN=&&NEWJS,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(5,5)),DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//SAVJES   EXEC PGM=IEBGENER,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DSN=&&NEWJS,DISP=(OLD,DELETE)
+//SYSUT2   DD  DSN=SYS1.JES2PARM(JES2PARM),DISP=SHR
+//*-------------------------------------------------------------------*
+//* STEP 4: ASSEMBLE & INSTALL 3540 LPA MODULES -> SYS1.LPALIB        *
+//*-------------------------------------------------------------------*
+//IGE0002C EXEC ASMLPA,MEM=IGE0002C
+//IGG019VV EXEC ASMLPA,MEM=IGG019VV
+//IGG019VW EXEC ASMLPA,MEM=IGG019VW
+//*-------------------------------------------------------------------*
+//* STEP 5: NON-INTRUSIVE TEMP PATCHES FOR IEBDISKT AND IOEDKWTR      *
+//*   - IEBDISKT: remove ,DESC=7 from 4 WTOR macros (MVS 3.8J WTOR)   *
+//*   - IOEDKWTR: insert ST @14,SSIBPTR (fixes @ZA29643 / SVC99 0478) *
+//*-------------------------------------------------------------------*
+//PATCHSRC EXEC PGM=IEBUPDTE,PARM=MOD,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSUT1   DD  DSN=MVSSRC.SYM202.F23,DISP=SHR
+//SYSUT2   DD  DSN=&&PATCHSRC,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(CYL,(2,1,10)),
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//SYSIN    DD  DATA,DLM=XX
+./ CHANGE NAME=IEBDISKT
+               ROUTCDE=(1,7),MF=L,REPLY,1,WTORECB                       07919000
+               ROUTCDE=(1,7,9),MF=L,REPLY,1,WTORECB                     07921000
+               ROUTCDE=(1,7,9),MF=L,REPLY,1,WTORECB                     07923000
+               ROUTCDE=(1,7,9),MF=L,REPLY,5,WTORECB                     07925000
+./ CHANGE NAME=IOEDKWTR
+         ST    @14,SSIBPTR                                              00669500
+./ ENDUP
+XX
+//*-------------------------------------------------------------------*
+//* STEP 6: ASSEMBLE & LINK 3540 UTILITIES -> SYS1.LINKLIB (APF)      *
+//*-------------------------------------------------------------------*
+//ALLOCOBJ EXEC PGM=IEFBR14,COND=(4,LT)
+//OBJLIB   DD  DSN=&&OBJLIB,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(CYL,(2,1,20)),
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//*
+//IEBDISKT EXEC ASMONLY,MEM=IEBDISKT
+//ASM.SYSIN DD DSN=&&PATCHSRC(IEBDISKT),DISP=(OLD,PASS)
+//IOEDKRDR EXEC ASMONLY,MEM=IOEDKRDR
+//IOEDKWTR EXEC ASMONLY,MEM=IOEDKWTR
+//ASM.SYSIN DD DSN=&&PATCHSRC(IOEDKWTR),DISP=(OLD,PASS)
+//IOEDKCLS EXEC ASMONLY,MEM=IOEDKCLS
+//IOEDKGET EXEC ASMONLY,MEM=IOEDKGET
+//IOEDKMSG EXEC ASMONLY,MEM=IOEDKMSG
+//IOEDKOPN EXEC ASMONLY,MEM=IOEDKOPN
+//IOEDKPUT EXEC ASMONLY,MEM=IOEDKPUT
+//IOEESTAE EXEC ASMONLY,MEM=IOEESTAE
+//IOESDKTI EXEC ASMONLY,MEM=IOESDKTI
+//IOESDKTO EXEC ASMONLY,MEM=IOESDKTO
+//*
+//LKDISKT  EXEC PGM=IEWL,COND=(4,LT),
+//             PARM='LIST,MAP,LET,XREF,AC=1'
+//SYSLIB   DD  DSN=SYS1.LINKLIB,DISP=SHR
+//OBJLIB   DD  DSN=&&OBJLIB,DISP=(OLD,PASS)
+//SYSLMOD  DD  DSN=SYS1.LINKLIB,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(CYL,(2,1))
+//SYSPRINT DD  SYSOUT=A
+//SYSLIN   DD  *
+  INCLUDE OBJLIB(IEBDISKT,IOEESTAE)
+  ENTRY IEBDISKT
+  NAME IEBDISKT(R)
+/*
+//*
+//LKRDR    EXEC PGM=IEWL,COND=(4,LT),
+//             PARM='LIST,MAP,LET,XREF,AC=1'
+//SYSLIB   DD  DSN=SYS1.LINKLIB,DISP=SHR
+//OBJLIB   DD  DSN=&&OBJLIB,DISP=(OLD,PASS)
+//SYSLMOD  DD  DSN=SYS1.LINKLIB,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(CYL,(2,1))
+//SYSPRINT DD  SYSOUT=A
+//SYSLIN   DD  *
+  INCLUDE OBJLIB(IOEDKRDR,IOEDKOPN,IOEDKGET,IOEDKCLS)
+  INCLUDE OBJLIB(IOEDKMSG,IOEESTAE,IOESDKTI)
+  ENTRY IOEDKRDR
+  ALIAS IEBDKRDR
+  NAME IOEDKRDR(R)
+/*
+//*
+//LKWTR    EXEC PGM=IEWL,COND=(4,LT),
+//             PARM='LIST,MAP,LET,XREF,AC=1'
+//SYSLIB   DD  DSN=SYS1.LINKLIB,DISP=SHR
+//OBJLIB   DD  DSN=&&OBJLIB,DISP=(OLD,PASS)
+//SYSLMOD  DD  DSN=SYS1.LINKLIB,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(CYL,(2,1))
+//SYSPRINT DD  SYSOUT=A
+//SYSLIN   DD  *
+  INCLUDE OBJLIB(IOEDKWTR,IOEDKOPN,IOEDKPUT,IOEDKCLS)
+  INCLUDE OBJLIB(IOEDKMSG,IOEESTAE,IOESDKTI,IOESDKTO)
+  ENTRY IOEDKWTR
+  ALIAS IEBDKWTR
+  NAME IOEDKWTR(R)
+/*
+//*-------------------------------------------------------------------*
+//* STEP 7: UPDATE IOGEN (3800 + 3540) AND SUBMIT A0611GEN            *
+//*   A0611GEN runs: Stage 1 -> SMP4 MINIGEN -> AMASPZAP IEFSDPPT     *
+//*   (AMASPZAP runs AFTER MINIGEN because MINIGEN reassembles PPT!)  *
+//*-------------------------------------------------------------------*
+//ASMGEN   EXEC PGM=IFOX00,COND=(4,LT),PARM='NODECK,LOAD'
+//SYSLIB   DD  DSN=SYS1.MACLIB,DISP=SHR
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSUT2   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSUT3   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSPRINT DD  SYSOUT=A
+//SYSGO    DD  DSN=&&GENOBJ,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(80,(200,50))
+//SYSIN    DD  *
+GENBOTH  CSECT
+         STM   R14,R12,12(R13)
+         LR    R12,R15
+         USING GENBOTH,R12
+         LA    R11,SAVEAREA
+         ST    R13,4(R11)
+         ST    R11,8(R13)
+         LR    R13,R11
+*
+         OPEN  (INIOGEN,(INPUT),MINICNTL,(INPUT),                      X
+               OUTIOGEN,(OUTPUT),INTRDR,(OUTPUT))
+*
+*--- WRITE GUARANTEED AUTHENTICATED JOB CARD TO INTRDR ---*
+         PUT   INTRDR,JOBCRD1
+         PUT   INTRDR,JOBCRD2
+*
+         SR    R4,R4               R4 = 0: SKIPPING OLD JOB CARDS
+         SR    R5,R5               R5 = 0: DEVICES NOT YET INSERTED
+*
+*--- MAIN LOOP: READ SYS1.SYSGEN.CNTL(IOGEN) ---*
+RDLOOP   GET   INIOGEN,CARD
+*
+*--- IDEMPOTENCY: SKIP ANY EXISTING 3800/3540 LINES ---*
+         CLC   CARD(6),=CL6'PRT01E'
+         BE    RDLOOP
+         CLC   CARD(6),=CL6'PRT11E'
+         BE    RDLOOP
+         CLC   CARD(6),=CL6'PRT11F'
+         BE    RDLOOP
+         CLC   CARD(6),=CL6'DSK01C'
+         BE    RDLOOP
+         CLC   CARD(6),=CL6'DSK01D'
+         BE    RDLOOP
+*
+*--- COPY TO UPDATED IOGEN MEMBER BUFFER ---*
+         PUT   OUTIOGEN,CARD
+*
+*--- DETECT FIRST // EXEC CARD TO BEGIN INTRDR STREAM ---*
+         LTR   R4,R4
+         BNZ   CHKNULL
+         CLC   CARD(2),=CL2'//'
+         BNE   CHK30F
+         LA    R6,CARD+2
+         LA    R7,60
+EXLP     CLC   0(6,R6),=CL6' EXEC '
+         BE    GOTEXEC
+         LA    R6,1(R6)
+         BCT   R7,EXLP
+         B     CHK30F
+*
+GOTEXEC  LA    R4,1                START EMITTING TO INTRDR
+*
+*--- DO NOT EMIT TRAILING NULL JCL CARD (// + BLANKS) TO INTRDR ---*
+CHKNULL  CLC   CARD(2),=CL2'//'
+         BNE   EMITRDR
+         CLC   CARD+2(70),BLANKS
+         BE    CHK30F
+*
+EMITRDR  PUT   INTRDR,CARD
+*
+*--- INSERT PRT01E AND DSK01C RIGHT AFTER ADDRESS=30F ---*
+CHK30F   LTR   R5,R5
+         BNZ   RDLOOP
+         LA    R6,CARD
+         LA    R7,60
+A30LP    CLC   0(11,R6),=CL11'ADDRESS=30F'
+         BE    INSDEVS
+         LA    R6,1(R6)
+         BCT   R7,A30LP
+         B     RDLOOP
+*
+INSDEVS  LA    R5,1
+         PUT   OUTIOGEN,PRTCRD1
+         PUT   OUTIOGEN,PRTCRD2
+         PUT   OUTIOGEN,DSKCRD1
+         PUT   OUTIOGEN,DSKCRD2
+         LTR   R4,R4
+         BZ    RDLOOP
+         PUT   INTRDR,PRTCRD1
+         PUT   INTRDR,PRTCRD2
+         PUT   INTRDR,DSKCRD1
+         PUT   INTRDR,DSKCRD2
+         B     RDLOOP
+*
+*--- APPEND MINIGEN + AMASPZAP STEPS DIRECTLY INTO A0611GEN ---*
+EOFIOG   GET   MINICNTL,CARD
+         PUT   INTRDR,CARD
+         B     EOFIOG
+*
+EOFMINI  CLOSE (INIOGEN,,MINICNTL,,OUTIOGEN,,INTRDR)
+         SR    R15,R15
+         L     R13,4(R13)
+         RETURN (14,12),RC=(15)
+*
+*--- CONSTANTS & DATA ---*
+JOBCRD1  DC    CL80'//A0611GEN JOB (01),''STAGE1+3800+3540'',CLASS=A,MSX
+               GCLASS=A,REGION=7168K,'
+JOBCRD2  DC    CL80'//             USER=HERC01,PASSWORD=CUL8TR,NOTIFY=HX
+               ERC01'
+PRTCRD1  DC    CL80'PRT11E   IODEVICE UNIT=3800,ADDRESS=11E,FEATURE=(BUX
+               RSTER,CGS2)'
+PRTCRD2  DC    CL80'PRT11F   IODEVICE UNIT=3800,ADDRESS=11F,FEATURE=(BUX
+               RSTER,CGS2)'
+DSKCRD1  DC    CL80'DSK01C   IODEVICE UNIT=3540,ADDRESS=01C'
+DSKCRD2  DC    CL80'DSK01D   IODEVICE UNIT=3540,ADDRESS=01D'
+BLANKS   DC    CL72' '
+CARD     DC    CL80' '
+SAVEAREA DC    18F'0'
+*
+INIOGEN  DCB   DDNAME=INIOGEN,DSORG=PS,MACRF=GM,EODAD=EOFIOG
+MINICNTL DCB   DDNAME=MINICNTL,DSORG=PS,MACRF=GM,EODAD=EOFMINI
+OUTIOGEN DCB   DDNAME=OUTIOGEN,DSORG=PS,MACRF=PM,                      X
+               RECFM=FB,LRECL=80,BLKSIZE=3120
+INTRDR   DCB   DDNAME=INTRDR,DSORG=PS,MACRF=PM,                        X
+               RECFM=F,LRECL=80,BLKSIZE=80
+*
+R4       EQU   4
+R5       EQU   5
+R6       EQU   6
+R7       EQU   7
+R11      EQU   11
+R12      EQU   12
+R13      EQU   13
+R14      EQU   14
+R15      EQU   15
+         END   GENBOTH
+/*
+//LKEDGEN  EXEC PGM=IEWL,COND=(4,LT),PARM='LIST,MAP,LET'
+//SYSLIN   DD  DSN=&&GENOBJ,DISP=(OLD,DELETE)
+//SYSLMOD  DD  DSN=&&GENLOAD(GENBOTH),DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(5,5,1))
+//SYSUT1   DD  UNIT=SYSDA,SPACE=(TRK,(20,20))
+//SYSPRINT DD  SYSOUT=A
+//GENBOTH  EXEC PGM=*.LKEDGEN.SYSLMOD,COND=(4,LT)
+//INIOGEN  DD  DSN=SYS1.SYSGEN.CNTL(IOGEN),DISP=SHR
+//OUTIOGEN DD  DSN=&&NEWIOG,DISP=(NEW,PASS),UNIT=SYSDA,
+//             SPACE=(TRK,(10,5)),
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120)
+//INTRDR   DD  SYSOUT=(A,INTRDR)
+//MINICNTL DD  DATA,DLM=XX
+//*===================================================================*
+//* SMP4 MINIGEN STEPS (RUN AUTOMATICALLY AFTER STAGE 1 SUCCEEDS)     *
+//*===================================================================*
+//CP       EXEC PGM=IEBGENER,COND=(4,LT),REGION=512K
+//SYSPRINT DD  SYSOUT=*
+//SYSUT2   DD  DSN=&&DUMMY(MINIMAC0),DISP=(,PASS),UNIT=3390,
+//             DCB=(RECFM=FB,LRECL=80,BLKSIZE=3120),SPACE=(TRK,(1,1,1))
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  *
+         MACRO
+         MINIMAC0
+         NOP
+         MEND
+/*
+//RECEIVE  EXEC SMPREC,COND=(4,LT)
+//SMPCNTL  DD  *
+  REJECT  S(MINIGEN).
+  RESETRC.
+  RECEIVE S(MINIGEN).
+//SMPPTFIN DD  *
+++FUNCTION(MINIGEN).
+++VER(Z038).
+++MAC(MINIMAC0) DISTLIB(AMODGEN) TXLIB(DUMMYMAC)
+  ASSEM(
+  IEFWMAS1
+  IEFDEVPT
+  IEFWMSKA
+  IEFEDTTB
+  IEFSGOPT
+  DCM010
+  IEFSDPPT
+  IEFYRCDS
+  IKJEFLP0
+  MSTRJCL
+  IEFJESNM
+  IEEMB850
+  IEASVC00
+  IEAVBK00
+  IEECVUCM
+  IECIOSCN
+  IECZDTAB
+  IFGDEBCK
+  IFBCTA00
+  IEAASU00
+  IEECVH1
+  IEECVH2
+  IEECVSUB
+  IEEPFKEY
+  IKJEBEPD
+  IKJEBEIN
+  ).
+/*
+//SMPAPP   EXEC SMPAPP,COND=(4,LT)
+//DCMLIB   DD  DSN=SYS1.DCMLIB,DISP=SHR
+//SMPJCLIN DD  DSN=SYS1.STAGE1.IOGEN.OUTPUT,DISP=SHR,
+//             UNIT=3390,VOL=SER=TK5RES
+//DUMMYMAC DD  DSN=&&DUMMY,DISP=(OLD,DELETE)
+//SMPCNTL  DD  *
+  JCLIN.
+  APPLY SELECT(MINIGEN) BYPASS(ID).
+/*
+//*===================================================================*
+//* ADD IEBDKWTR (KEY 1) TO SYS1.LPALIB(IEFSD060) CSECT IEFSDPPT      *
+//* Runs AFTER SMPAPP so MINIGEN's IEFSDPPT reassembly does not wipe  *
+//* this entry. Matches IASXWR00 (PPTNCNCL+PPTSKEY+PPTSYSTK+PPTKEY1). *
+//*===================================================================*
+//ZAPPPT   EXEC PGM=AMASPZAP,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSLIB   DD  DSN=SYS1.LPALIB,DISP=SHR
+//SYSIN    DD  *
+  NAME IEFSD060 IEFSDPPT
+  VER  00E0 00000000,00000000,6260FFFF,20000000
+  REP  00E0 C9C5C2C4,D2E6E3D9,C810FFFF,00000000
+  DUMPT IEFSD060 IEFSDPPT
+/*
+//
+XX
+//*-------------------------------------------------------------------*
+//* STEP 8: SAVE UPDATED IOGEN BACK TO SYS1.SYSGEN.CNTL(IOGEN)        *
+//*-------------------------------------------------------------------*
+//SAVEIOG  EXEC PGM=IEBGENER,COND=(4,LT)
+//SYSPRINT DD  SYSOUT=A
+//SYSIN    DD  DUMMY
+//SYSUT1   DD  DSN=&&NEWIOG,DISP=(OLD,DELETE)
+//SYSUT2   DD  DSN=SYS1.SYSGEN.CNTL(IOGEN),DISP=SHR
+//

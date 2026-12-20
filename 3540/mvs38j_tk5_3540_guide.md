@@ -46,33 +46,66 @@ devinit 001C diskettes/vol002.d3540
 
 ---
 
-## 2. MVS 3.8J (TK5) Minigen Setup
+## 2. MVS 3.8J (TK5) Setup
 
-### Option A: All-in-One Installer (Recommended — Single Job, Zero Manual Steps)
+### Option A: One-and-Done Combined 3800 + 3540 Installer (Recommended)
+All runtime modifications land on **`TK5RES`** (`SYS1.NUCLEUS`, `SYS1.IMAGELIB`, `SYS1.LPALIB`, `SYS1.LINKLIB`, `SYS1.PROCLIB`) without touching `MVSSRC.SYM202.F23`:
+
 1. **Back up** your TK5 `dasd/` directory.
-2. Submit [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) (`devinit 000C e:\forks\hyperion-3800\3540\jcl\tk5_install_3540.jcl`) — backs up `IEANUC01` → `IEANUC08`, idempotently inserts `DSK01C IODEVICE UNIT=3540,ADDRESS=01C` into `SYS1.SYSGEN.CNTL(IOGEN)`, and submits one combined `A0611GEN` job (Stage 1 + SMP4 `MINIGEN`) authenticated as `HERC01`.
-3. Wait for `INST3540` and `A0611GEN` to finish (`RC=0000`/`0004`).
-4. Shut down (`/S SHUTDOWN`), ensure `001C 3540 diskettes/vol001.d3540 init=VOL001 debug` is in `conf/tk5.cnf`, re-IPL with `/R 00,CLPA`, and run `/D U,,,01C,1` and `/V 01C,ONLINE`.
-
-### Option B: Manual Steps
-1. **Back up** your TK5 `dasd/` directory and `SYS1.NUCLEUS(IEANUC01)`.
-2. Edit `SYS1.SYSGEN.CNTL(IOGEN)` and add:
-   ```asm
-   DSK01C   IODEVICE UNIT=3540,ADDRESS=01C
+2. Submit [tk5_install_3800_3540.jcl](../tk5_install_3800_3540.jcl):
+   ```text
+   devinit 000C E:\forks\hyperion-3800\tk5_install_3800_3540.jcl
    ```
-3. Submit `SYS1.SYSGEN.CNTL(IOGEN)` and verify `RC=0000` (populates `SYS1.STAGE1.IOGEN.OUTPUT`).
-4. **Do not** submit `SYS1.STAGE1.IOGEN.OUTPUT` directly. Submit [tk5_minigen_3540.jcl](jcl/tk5_minigen_3540.jcl) instead.
-5. Re-IPL MVS with `CLPA` and verify `D U,,,01C,1` shows `01C  3540  O` (then `V 01C,ONLINE`).
+   This single job automatically:
+   - Backs up `SYS1.NUCLEUS(IEANUC01)` → `IEANUC09` and compresses `SYS1.NUCLEUS`.
+   - Creates 3800 FCBs `FCB3STD3` and `FCB36` in `SYS1.IMAGELIB`.
+   - Installs the `DSKWTR` started-task PROC into `SYS1.PROCLIB(DSKWTR)`.
+   - Assembles & installs the 3540 LPA/ERP modules (`IGE0002C`, `IGG019VV`, `IGG019VW`) into `SYS1.LPALIB`.
+   - Applies non-intrusive temporary `IEBUPDTE` patches (into `&&PATCHSRC`) for two known 1977–1978 IBM MVS 3.8J source issues in `MVSSRC.SYM202.F23`:
+     - `IEBDISKT`: removes `,DESC=7` from 4 `WTOR` macros (rejected by TK5's `SYS1.MACLIB(WTOR)`).
+     - `IOEDKWTR`: inserts `ST @14,SSIBPTR` at seq `00669500` (fixes IBM APAR `@ZA29643` regression that caused `SVC 99` `0478` on `DALSSREQ`).
+   - Assembles & links `IEBDISKT`, `IOEDKRDR` (`ALIAS IEBDKRDR`), and `IOEDKWTR` (`ALIAS IEBDKWTR`) with `AC=1` into APF-authorized `SYS1.LINKLIB`.
+   - Idempotently updates `SYS1.SYSGEN.CNTL(IOGEN)` with both `PRT01E` (`3800`) and `DSK01C` (`3540`) and submits one combined `A0611GEN` job (Stage 1 + SMP4 `MINIGEN` + `AMASPZAP` adding `IEBDKWTR` with `PPTKEY1` to `SYS1.LPALIB(IEFSD060)` CSECT `IEFSDPPT` at offset `00E0`).
+3. Wait for `INSTBOTH` and `A0611GEN` to finish (`RC=0000`/`0004`).
+4. Shut down (`/S SHUTDOWN`), ensure `conf/tk5.cnf` has `001C 3540 ...` and `001E 3800 ...`, re-IPL with `/R 00,CLPA` (required to load the new LPA modules and `IEFSDPPT`), and run:
+   ```text
+   /V 01C,ONLINE
+   /V 01E,ONLINE
+   ```
+
+### Option B: Individual 3540-Only JCLs
+If you only want to install or rebuild individual 3540 pieces:
+- [tk5_install_3540.jcl](jcl/tk5_install_3540.jcl) — 3540-only Stage 1 + SMP4 `MINIGEN`.
+- [tk5_build_3540_lpa.jcl](jcl/tk5_build_3540_lpa.jcl) — Build `IGE0002C`, `IGG019VV`, `IGG019VW` → `SYS1.LPALIB`.
+- [tk5_build_3540_utils.jcl](jcl/tk5_build_3540_utils.jcl) — Build `IEBDISKT`, `IOEDKRDR`/`IEBDKRDR`, `IOEDKWTR`/`IEBDKWTR` → `SYS1.LINKLIB` (`AC=1`).
+- [tk5_zap_ppt_3540.jcl](jcl/tk5_zap_ppt_3540.jcl) — `AMASPZAP` `IEBDKWTR` (`PPTKEY1`) into `SYS1.LPALIB(IEFSD060)` CSECT `IEFSDPPT` offset `00E0` (run *after* `MINIGEN`, then re-IPL with `CLPA`).
+- [tk5_install_dskwtr_proc.jcl](jcl/tk5_install_dskwtr_proc.jcl) — Install `DSKWTR` started-task PROC.
 
 ---
 
-## 3. Phase 1 CCW Verification Workflow
+## 3. End-to-End Pure-JCL Verification (Zero User Assembler)
 
-1. Enable `debug` on your `001C 3540` line in `hercules.cnf`.
-2. Bring `01C` online in MVS (`V 01C,ONLINE`) and run:
-   - [sample_write_3540.jcl](jcl/sample_write_3540.jcl) — Writes an 80-byte dataset + `HDR1` directory entry to a `.d3540` diskette.
-   - [sample_read_3540.jcl](jcl/sample_read_3540.jcl) — Reads `VOL1`, `HDR1`, and all records back from a `.d3540` diskette (highlighting Deleted-Data sectors).
-   - [tk5_test_3540_excp.jcl](jcl/tk5_test_3540_excp.jcl) — Low-level EXCP R/W + DDAM verification test.
-   - [tk5_test_3540.jcl](jcl/tk5_test_3540.jcl) — MVS 3540 Diskette Writer (`SYSOUT=D,DSID=`) test.
-3. Capture all `HHC3540I 001C:` lines from the Hercules log (especially any `UNHANDLED CCW=...` lines).
-4. Use that exact trace to lock in any MVS 3.8J-specific 3540 CCW modifiers, argument formats, or Sense Byte 1 bits in Phase 2.
+1. Mount a fresh diskette on `001C` and vary it online:
+   ```text
+   devinit 001C diskettes/e2e001.d3540 init=E2E001
+   /V 01C,ONLINE
+   ```
+2. **Write to JES2 Class D with `DSID=TEST01`** — submit [tk5_e2e_1_write.jcl](jcl/tk5_e2e_1_write.jcl):
+   ```text
+   devinit 000C E:\forks\hyperion-3800\3540\jcl\tk5_e2e_1_write.jcl
+   ```
+3. **Flush Class D spool to 3540 diskette (`01C`)** — start the IBM 3540 Diskette Writer STC:
+   ```text
+   /S DSKWTR
+   ```
+   Wait for `IEB571I E2EWRT  ,TEST01   ON VOL(S) E2E001`, then stop it cleanly with `/P DSKWTR` (or let it idle).
+4. **Read `TEST01` back from `01C` via `IEBDKRDR` and print on the IBM 3800 (`SYSOUT=E`)** — submit [tk5_e2e_3_read_3800.jcl](jcl/tk5_e2e_3_read_3800.jcl):
+   ```text
+   devinit 000C E:\forks\hyperion-3800\3540\jcl\tk5_e2e_3_read_3800.jcl
+   ```
+   > **Note:** `IEBDKRDR` requires a numeric `PARM='10'` (max associated datasets) to enable `DSID=` merging mode; without `PARM`, it runs in Direct mode and rejects `DSID=` with `IEB556E`.
+
+### Additional Test JCLs
+- [tk5_test_iebdiskt.jcl](jcl/tk5_test_iebdiskt.jcl) — Pure-JCL test of IBM `IEBDISKT` on `01C`.
+- [sample_write_3540.jcl](jcl/sample_write_3540.jcl) / [sample_read_3540.jcl](jcl/sample_read_3540.jcl) — Low-level EXCP write/read samples.
+- [tk5_test_3540_excp.jcl](jcl/tk5_test_3540_excp.jcl) — Low-level EXCP R/W + DDAM verification test.

@@ -153,7 +153,7 @@ In TK5, `PRINTER1` (`00E`), `PRINTER2` (`00F`), and `PRINTER3` (`002`) are alrea
    ```
    > [!IMPORTANT]
    > In MVS 3.8j JES2 4.1, **do NOT use `FLASH=0000` or `TRKCELL=YES`** on `PRINTERn`—JES2 4.1 rejects both with `$HASP467 INVALID KEYWORD`. Use bare flags (`BURST`, `AUTO`, `NOPAUSE`, `SEP`, `START`) and keep `+` in column 72 on the first line.
-4. Save `JES2PARM`, shut down MVS (`/S SHUTDOWN`), verify `001E 3800 ...` is in `conf/tk5.cnf`, re-IPL, and reply **`R 00,CLPA`** at `IEA101A`.
+4. Save `JES2PARM`, add `CMD $SPRT4` to `SYS1.PARMLIB(STARTSTD)` and `COM $P PRT4` to `SYS1.PARMLIB(SHUTNOW)` (handled automatically by [tk5_install_3800_3540.jcl](../tk5_install_3800_3540.jcl)), shut down MVS (`/S SHUTDOWN`), verify `001E 3800 ...` is in `conf/tk5.cnf`, re-IPL, and reply **`R 00,CLPA`** at `IEA101A`.
 5. Verify on the Hercules console:
    ```text
    /D U,,,01E,1

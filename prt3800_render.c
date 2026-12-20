@@ -114,6 +114,255 @@ static void blit_glyph( PRT3800_CTX *ctx, int x_pel, int y_pel,
 }
 
 /*-------------------------------------------------------------------*/
+/* Helper: Sanitize a sniffed job metadata token for safe filenames  */
+/*-------------------------------------------------------------------*/
+static void sanitize_meta_token( const char *src, char *dst, size_t cap )
+{
+    size_t n = 0;
+
+    if (!dst || cap == 0)
+        return;
+    dst[0] = '\0';
+    if (!src)
+        return;
+
+    while (*src && n + 1 < cap)
+    {
+        unsigned char c = (unsigned char)*src++;
+        if (isalnum( c ))
+            dst[n++] = (char)toupper( c );
+        else if (c == '$' || c == '#' || c == '@' || c == '_')
+            dst[n++] = '_';
+        else
+            break;
+    }
+    dst[n] = '\0';
+}
+
+/*-------------------------------------------------------------------*/
+/* Helper: Copy next whitespace-delimited token from ASCII line      */
+/*-------------------------------------------------------------------*/
+static const char *next_ascii_tok( const char *p, char *tok, size_t cap )
+{
+    size_t n = 0;
+
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (!*p)
+    {
+        if (cap > 0) tok[0] = '\0';
+        return p;
+    }
+    while (*p && *p != ' ' && *p != '\t')
+    {
+        if (n + 1 < cap)
+            tok[n++] = *p;
+        p++;
+    }
+    if (cap > 0)
+        tok[n] = '\0';
+    return p;
+}
+
+/*-------------------------------------------------------------------*/
+/* Best-effort OS-agnostic banner sniffer for directory-mode PDFs    */
+/* Supports MVS 3.8J/z/OS JES2, VM/370 CP, and optional JCL USER=.   */
+/* Unrecognized banners leave meta_found=0 (keeps prtXXXX_... name). */
+/*-------------------------------------------------------------------*/
+static void prt3800_sniff_job_meta( PRT3800_CTX *ctx,
+                                    const BYTE *ebcdic, U32 len )
+{
+    PRT3800_PDF *pdf = &ctx->pdf;
+    char         line[257];
+    U32          n, i;
+
+    if (!ctx->is_dir_mode || !ctx->job_names || !ebcdic || len == 0)
+        return;
+
+    /* Fast path: only scan for END banner once we already have meta & user */
+    n = (len < 256) ? len : 256;
+    for (i = 0; i < n; i++)
+    {
+        unsigned char a = (unsigned char)guest_to_host( ebcdic[i] );
+        line[i] = (a >= 0x20 && a <= 0x7E) ? (char)a : ' ';
+    }
+    line[n] = '\0';
+
+    /* 0. Detect JES2 END separator line ("****E  END  JOB  154  ...") */
+    if (pdf->meta_found && !pdf->end_banner_seen)
+    {
+        const char *pe = strstr( line, "END" );
+        if (pe && (pe == line || pe[-1] == ' ' || pe[-1] == '*'))
+        {
+            char kw[16], t1[24];
+            const char *q = next_ascii_tok( pe, kw, sizeof(kw) );
+            if (strcmp( kw, "END" ) == 0)
+            {
+                next_ascii_tok( q, t1, sizeof(t1) );
+                if (strcmp( t1, "JOB" ) == 0 ||
+                    strcmp( t1, "STC" ) == 0 ||
+                    strcmp( t1, "TSU" ) == 0 ||
+                    ((strncmp( t1, "JOB", 3 ) == 0 ||
+                      strncmp( t1, "STC", 3 ) == 0 ||
+                      strncmp( t1, "TSU", 3 ) == 0) &&
+                     isdigit( (unsigned char)t1[3] )))
+                {
+                    pdf->end_banner_seen = 1;
+                    return;
+                }
+            }
+        }
+    }
+
+    /* 0b. Safety net: if a NEW job's START banner arrives while a prior
+     *     job never printed an END banner (e.g. cancelled mid-job), close
+     *     the prior PDF cleanly before starting the new job.
+     */
+    if (pdf->meta_found && pdf->fp)
+    {
+        const char *ps = strstr( line, "START" );
+        if (ps && (ps == line || ps[-1] == ' ' || ps[-1] == '*'))
+        {
+            char kw[16], t1[24], t2[24], new_id[24];
+            const char *q = next_ascii_tok( ps, kw, sizeof(kw) );
+            new_id[0] = '\0';
+            if (strcmp( kw, "START" ) == 0)
+            {
+                q = next_ascii_tok( q, t1, sizeof(t1) );
+                if (strcmp( t1, "JOB" ) == 0 ||
+                    strcmp( t1, "STC" ) == 0 ||
+                    strcmp( t1, "TSU" ) == 0)
+                {
+                    next_ascii_tok( q, t2, sizeof(t2) );
+                    if (t2[0] && isdigit( (unsigned char)t2[0] ))
+                    {
+                        char raw[24];
+                        snprintf( raw, sizeof(raw), "%s%s", t1, t2 );
+                        sanitize_meta_token( raw, new_id, sizeof(new_id) );
+                    }
+                }
+                else if ((strncmp( t1, "JOB", 3 ) == 0 ||
+                          strncmp( t1, "STC", 3 ) == 0 ||
+                          strncmp( t1, "TSU", 3 ) == 0) &&
+                         isdigit( (unsigned char)t1[3] ))
+                {
+                    sanitize_meta_token( t1, new_id, sizeof(new_id) );
+                }
+            }
+            if (new_id[0] && strcmp( new_id, pdf->job_id ) != 0)
+                prt3800_pdf_finish_job( ctx );
+        }
+    }
+
+    if (pdf->meta_found && (pdf->job_user[0] != '\0' || pdf->page_count > 3))
+        return;
+
+    /* 1. MVS 3.8J / z/OS JES2 separator line:
+     *    "****E  START  JOB  154  PRT3540E ..."
+     *    "****A  START  JOB00154  PRT3540E ..."
+     */
+    if (!pdf->meta_found)
+    {
+        const char *p = strstr( line, "START" );
+        if (!p)
+            p = strstr( line, "CONT " );
+
+        if (p && (p == line || p[-1] == ' ' || p[-1] == '*'))
+        {
+            char kw[16], t1[24], t2[24], t3[24];
+            const char *q = next_ascii_tok( p, kw, sizeof(kw) );
+            if (strcmp( kw, "START" ) == 0 || strcmp( kw, "CONT" ) == 0)
+            {
+                q = next_ascii_tok( q, t1, sizeof(t1) );
+                if (strcmp( t1, "JOB" ) == 0 ||
+                    strcmp( t1, "STC" ) == 0 ||
+                    strcmp( t1, "TSU" ) == 0)
+                {
+                    /* MVS 3.8J style: "JOB 154 PRT3540E" */
+                    q = next_ascii_tok( q, t2, sizeof(t2) );
+                    q = next_ascii_tok( q, t3, sizeof(t3) );
+                    if (t2[0] && isdigit( (unsigned char)t2[0] ) && t3[0])
+                    {
+                        char id_raw[24];
+                        snprintf( id_raw, sizeof(id_raw), "%s%s", t1, t2 );
+                        sanitize_meta_token( id_raw, pdf->job_id,
+                                             sizeof(pdf->job_id) );
+                        sanitize_meta_token( t3, pdf->job_name,
+                                             sizeof(pdf->job_name) );
+                        if (pdf->job_name[0] && pdf->job_id[0])
+                            pdf->meta_found = 1;
+                    }
+                }
+                else if ((strncmp( t1, "JOB", 3 ) == 0 ||
+                          strncmp( t1, "STC", 3 ) == 0 ||
+                          strncmp( t1, "TSU", 3 ) == 0) &&
+                         isdigit( (unsigned char)t1[3] ))
+                {
+                    /* z/OS JES2 style: "JOB00154 PRT3540E" */
+                    q = next_ascii_tok( q, t2, sizeof(t2) );
+                    if (t2[0])
+                    {
+                        sanitize_meta_token( t1, pdf->job_id,
+                                             sizeof(pdf->job_id) );
+                        sanitize_meta_token( t2, pdf->job_name,
+                                             sizeof(pdf->job_name) );
+                        if (pdf->job_name[0] && pdf->job_id[0])
+                            pdf->meta_found = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /* 2. VM/370 / z/VM CP separator metadata: "USERID: <u_id>" / "FILE: <id>" */
+    if (!pdf->meta_found)
+    {
+        const char *pu = strstr( line, "USERID:" );
+        const char *pf = strstr( line, "FILE:" );
+        if (pu && !pdf->job_user[0])
+        {
+            char utok[24];
+            next_ascii_tok( pu + 7, utok, sizeof(utok) );
+            sanitize_meta_token( utok, pdf->job_user, sizeof(pdf->job_user) );
+        }
+        if (pf && !pdf->job_id[0])
+        {
+            char ftok[24];
+            next_ascii_tok( pf + 5, ftok, sizeof(ftok) );
+            if (ftok[0] && isdigit( (unsigned char)ftok[0] ))
+            {
+                char id_raw[24];
+                snprintf( id_raw, sizeof(id_raw), "FILE%s", ftok );
+                sanitize_meta_token( id_raw, pdf->job_id, sizeof(pdf->job_id) );
+            }
+        }
+        if (pdf->job_user[0] && pdf->job_id[0])
+        {
+            STRLCPY( pdf->job_name, "VMPRT" );
+            pdf->meta_found = 1;
+        }
+    }
+
+    /* 3. Optional MVS JCL USER= (only when JES2 banner seen & on early pages) */
+    if (pdf->meta_found && !pdf->job_user[0] && pdf->page_count <= 3)
+    {
+        const char *pu = strstr( line, "USER=" );
+        if (pu && (pu == line || pu[-1] == ',' || pu[-1] == ' '))
+        {
+            char utok[16];
+            size_t k = 0;
+            pu += 5;
+            while (*pu && *pu != ',' && *pu != ' ' && k + 1 < sizeof(utok))
+                utok[k++] = *pu++;
+            utok[k] = '\0';
+            if (k >= 1 && k <= 8)
+                sanitize_meta_token( utok, pdf->job_user,
+                                     sizeof(pdf->job_user) );
+        }
+    }
+}
+
+/*-------------------------------------------------------------------*/
 /* Render one print line onto the current page canvas                */
 /*-------------------------------------------------------------------*/
 void prt3800_render_line( PRT3800_CTX *ctx, const BYTE *data, U32 len,
@@ -140,6 +389,10 @@ void prt3800_render_line( PRT3800_CTX *ctx, const BYTE *data, U32 len,
             tbl = (BYTE)(trc - 0xF0);
         pos = 1;
     }
+
+    /* Passively sniff OS separator metadata for directory-mode PDF naming */
+    if (pos < len)
+        prt3800_sniff_job_meta( ctx, data + pos, len - pos );
 
     for (; pos < len; pos++)
     {
@@ -547,6 +800,7 @@ static int pdf_ensure_open( PRT3800_CTX *ctx )
         localtime_r( &now, &tm_now );
 #endif
         strftime( ts, sizeof(ts), "%Y%m%d_%H%M%S", &tm_now );
+        STRLCPY( pdf->job_ts, ts );
         ctx->job_seq++;
 
         snprintf( pdf->cur_path, sizeof(pdf->cur_path),
@@ -774,6 +1028,51 @@ int prt3800_pdf_finish_job( PRT3800_CTX *ctx )
 
     fclose( pdf->fp );
     pdf->fp = NULL;
+
+    /* Rename directory-mode PDF to job-representative name if banner sniffed */
+    if (ctx->is_dir_mode && ctx->job_names &&
+        pdf->meta_found && pdf->job_name[0] && pdf->job_id[0])
+    {
+        size_t      plen = strlen( ctx->out_path );
+        const char *sep  = (plen > 0 &&
+                           (ctx->out_path[plen - 1] == '/' ||
+                            ctx->out_path[plen - 1] == '\\')) ? "" : "/";
+        char        base[PATH_MAX];
+        char        dest[PATH_MAX];
+        struct stat st;
+        int         suffix;
+
+        if (pdf->job_user[0])
+        {
+            snprintf( base, sizeof(base), "%s%s%s-%s-%s-%s",
+                      ctx->out_path, sep,
+                      pdf->job_user, pdf->job_name, pdf->job_id,
+                      pdf->job_ts );
+        }
+        else
+        {
+            snprintf( base, sizeof(base), "%s%s%s-%s-%s",
+                      ctx->out_path, sep,
+                      pdf->job_name, pdf->job_id,
+                      pdf->job_ts );
+        }
+
+        snprintf( dest, sizeof(dest), "%s.pdf", base );
+        for (suffix = 1; suffix <= 99 && stat( dest, &st ) == 0; suffix++)
+            snprintf( dest, sizeof(dest), "%s_%02d.pdf", base, suffix );
+
+        if (rename( pdf->cur_path, dest ) == 0)
+            STRLCPY( pdf->cur_path, dest );
+    }
+
+    /* Reset per-job sniffed metadata for next print job */
+    pdf->meta_found      = 0;
+    pdf->end_banner_seen = 0;
+    pdf->job_user[0]     = '\0';
+    pdf->job_name[0]     = '\0';
+    pdf->job_id[0]       = '\0';
+    pdf->job_ts[0]       = '\0';
+
     return 0;
 }
 

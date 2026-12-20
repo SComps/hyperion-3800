@@ -58,6 +58,8 @@ static PARSER prt3800_ptab[] =
     { "yoffset",   PARSER_STR_TYPE },
     { "flashx",    PARSER_STR_TYPE },
     { "flashy",    PARSER_STR_TYPE },
+    { "jobnames",  NULL            },
+    { "nojobnames",NULL            },
     { NULL,        NULL            }
 };
 
@@ -74,7 +76,9 @@ enum
     PRT3800_KW_XOFFSET,
     PRT3800_KW_YOFFSET,
     PRT3800_KW_FLASHX,
-    PRT3800_KW_FLASHY
+    PRT3800_KW_FLASHY,
+    PRT3800_KW_JOBNAMES,
+    PRT3800_KW_NOJOBNAMES
 };
 
 /*-------------------------------------------------------------------*/
@@ -437,6 +441,7 @@ static int prt3800_init_handler( DEVBLK *dev, int argc, char *argv[] )
         return -1;
 
     ctx->dev             = dev;
+    ctx->job_names       = 1;
     ctx->num_wcgms       = 4;
     ctx->has_bts         = 1;
     ctx->senseid_enabled = 1;
@@ -504,6 +509,14 @@ static int prt3800_init_handler( DEVBLK *dev, int argc, char *argv[] )
 
             case PRT3800_KW_NOSENSEID:
                 ctx->senseid_enabled = 0;
+                break;
+
+            case PRT3800_KW_JOBNAMES:
+                ctx->job_names = 1;
+                break;
+
+            case PRT3800_KW_NOJOBNAMES:
+                ctx->job_names = 0;
                 break;
 
             case PRT3800_KW_PAPER:
@@ -740,15 +753,36 @@ static void prt3800_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
 
         /*-----------------------------------------------------------*/
         /* Sense Intermediate Buffer (0x14)                          */
+        /* 12-byte Request Printer Information (X'F300') layout      */
+        /* per IBM 3800-1 GA26-1635 & MVS 3.8J JES2 $BFW (BFWSENS):  */
+        /*   0-1: BFWCPGID  Channel Page ID (16-bit BE)              */
+        /*   2-3: BFWFCBLN  FCB Line Position (16-bit BE)            */
+        /*   4-5: BFWSPGID  Stacker Page ID (16-bit BE)              */
+        /*   6-7: BFWFPGID  Fuser Page ID (16-bit BE)                */
+        /*   8-9: BFWXPGID  Transfer Station Page ID (16-bit BE)     */
+        /*    10: BFWFWITH  Forms Width (half-inches)                */
+        /*    11: BFWFLENG  Forms Length (half-inches, 11"=22)       */
         /*-----------------------------------------------------------*/
         case CCW3800_SENSE_IB:
         {
             BYTE sib[PRT3800_SIB_LEN];
+            U16  cpg = (U16)(ctx->pages_received & 0xFFFF);
+            U16  spg = (U16)(ctx->pages_stacked  & 0xFFFF);
+            U16  fln = (U16)((ctx->fcb.cur_line + 1) & 0xFFFF);
+
             memset( sib, 0, sizeof(sib) );
-            sib[0] = (BYTE)(ctx->pages_in_buffer   & 0xFF);
-            sib[1] = (BYTE)(ctx->pages_at_transfer & 0xFF);
-            sib[2] = (BYTE)(ctx->pages_at_fuser    & 0xFF);
-            sib[3] = (BYTE)(ctx->pages_stacked     & 0xFF);
+            sib[0]  = (BYTE)((cpg >> 8) & 0xFF);
+            sib[1]  = (BYTE)( cpg       & 0xFF);
+            sib[2]  = (BYTE)((fln >> 8) & 0xFF);
+            sib[3]  = (BYTE)( fln       & 0xFF);
+            sib[4]  = (BYTE)((spg >> 8) & 0xFF);
+            sib[5]  = (BYTE)( spg       & 0xFF);
+            sib[6]  = (BYTE)((spg >> 8) & 0xFF);
+            sib[7]  = (BYTE)( spg       & 0xFF);
+            sib[8]  = (BYTE)((spg >> 8) & 0xFF);
+            sib[9]  = (BYTE)( spg       & 0xFF);
+            sib[10] = (BYTE)(((ctx->width_mil  + 250) / 500) & 0xFF);
+            sib[11] = (BYTE)(((ctx->height_mil + 250) / 500) & 0xFF);
             num = (count < sizeof(sib)) ? count : (U32)sizeof(sib);
             if (count < sizeof(sib))
                 *more = 1;
@@ -982,7 +1016,14 @@ static void prt3800_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
         case CCW3800_CLEAR_PRINTER:
             if (ctx->page_dirty)
                 prt3800_pdf_flush_page( ctx );
-            if (ctx->is_dir_mode)
+            /*
+             * Keep multi-SYSOUT / multi-font JES2 jobs together in a single
+             * PDF across mid-job Clear Printer (0x87) font/FCB switches;
+             * close the PDF once the END banner has been printed (or for
+             * non-bannered / raw jobs where meta_found == 0).
+             */
+            if (ctx->is_dir_mode &&
+                (!ctx->pdf.meta_found || ctx->pdf.end_banner_seen))
                 prt3800_pdf_finish_job( ctx );
             ctx->pages_in_buffer   = 0;
             ctx->pages_at_transfer = 0;

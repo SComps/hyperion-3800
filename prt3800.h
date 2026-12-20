@@ -142,6 +142,12 @@ typedef struct _PRT3800_OVLY_GRP {
 typedef struct _PRT3800_PDF {
     FILE   *fp;                         /* Open PDF file handle      */
     char    cur_path[PATH_MAX];         /* Current open PDF filename */
+    char    job_ts[32];                 /* Job start YYYYMMDD_HHMMSS */
+    char    job_user[16];               /* Sniffed userid (optional) */
+    char    job_name[16];               /* Sniffed jobname           */
+    char    job_id[16];                 /* Sniffed JOBnnn/STCnnn/id  */
+    int     meta_found;                 /* 1 = valid job meta found  */
+    int     end_banner_seen;            /* 1 = END trailer seen      */
     U32     next_obj;                   /* Next PDF object number    */
     U32     page_count;                 /* Pages written to this PDF */
     U32     page_cap;                   /* Allocated page_objs slots */
@@ -161,6 +167,7 @@ typedef struct _PRT3800_CTX {
     char    overlay_dir[PATH_MAX];      /* Host forms overlay dir    */
     char    overlay_name[64];           /* Mounted flash overlay     */
     int     is_dir_mode;                /* 1 = split PDFs per job    */
+    int     job_names;                  /* 1 = name PDFs from banner */
     int     num_wcgms;                  /* 2 or 4 (default 4)        */
     int     has_bts;                    /* 1 = Burster-Trimmer-Stack */
     int     senseid_enabled;            /* 1 = respond to 0xE4       */

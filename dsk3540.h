@@ -69,7 +69,9 @@ typedef enum _DSK3540_FMT
 #define CCW3540_READ_DATA_DEL   0x0E    /* Read Data & Deleted Data  */
 #define CCW3540_READ_ID         0x12    /* Read Sector ID            */
 #define CCW3540_WRITE_DATA_VER  0x15    /* Write Data with Verify    */
+#define CCW3540_FEED_0          0x17    /* Feed / Eject Diskette     */
 #define CCW3540_WRITE_DEL_VER   0x1D    /* Write Deleted with Verify */
+#define CCW3540_WRITE_CNTL      0x21    /* Write with Control (DDR1) */
 #define CCW3540_FEED_1          0x23    /* Feed / Stacker Select 1   */
 #define CCW3540_DEFINE_OP       0x2F    /* Define Operation          */
 #define CCW3540_SEARCH_ID_EQ    0x31    /* Search ID Equal           */
