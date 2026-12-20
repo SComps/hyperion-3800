@@ -91,27 +91,28 @@ r 44.4
 *Want "Test 3 Write Deleted CSW" 0C000000
 
 #----------------------------------------------------------------------
-# TEST 4: Read Deleted Sector with Read Data (0x06) -> Expect UX (0x0D)
+# TEST 4: Read Deleted Sector with Read Data (0x06) -> Expect UC (0x0E)
+#         with Sense 0808 (Data Check + Special Record / DDAM)
 #----------------------------------------------------------------------
 r 500=0700061040000006      # Seek Track 1
 r 508=3100062040000005      # Search ID Equal (1,2)
 r 510=0800050800000000      # TIC 0x508
-r 518=0600098020000080      # Read Data 128 bytes -> 0x980 (expect UX)
+r 518=0600098020000080      # Read Data 128 bytes -> 0x980 (expect UC)
 
 runtest 1
 
 *Compare
 r 44.4
-*Want "Test 4 Unit Exception CSW" 0D000000
+*Want "Test 4 DDAM Unit Check CSW" 0E000000
 
-# Verify Sense Byte 1 = 0x40 (DELDATA)
+# Verify Sense = 0x0808 (SNS0_DATACK | SNS1_SPECREC)
 r 500=04000A0020000002      # Sense 2 bytes -> 0xA00
 
 runtest 1
 
 *Compare
 r A00.2
-*Want "Test 4 Sense DELDATA" 0040
+*Want "Test 4 Sense DATACK+SPECREC" 0808
 
 #----------------------------------------------------------------------
 # TEST 5: Detach & Re-attach .d3540 (No init=) -> Verify Single-File
@@ -120,17 +121,17 @@ r A00.2
 detach  001F
 attach  001F  3540  "3540test.d3540"
 
-# 5A: Read Data (0x06) on Track 1 Sector 2 must STILL raise UX (DDAM persisted)
+# 5A: Read Data (0x06) on Track 1 Sector 2 must STILL raise UC (DDAM persisted)
 r 500=0700061040000006      # Seek Track 1
 r 508=3100062040000005      # Search ID Equal (1,2)
 r 510=0800050800000000      # TIC 0x508
-r 518=06000A8020000080      # Read Data -> expect UX
+r 518=06000A8020000080      # Read Data -> expect UC
 
 runtest 1
 
 *Compare
 r 44.4
-*Want "Test 5A Persisted DDAM UX" 0D000000
+*Want "Test 5A Persisted DDAM UC" 0E000000
 
 # 5B: Read Data & Deleted (0x0E) succeeds cleanly and returns "DELETED "
 r 500=0700061040000006      # Seek Track 1

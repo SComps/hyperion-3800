@@ -847,12 +847,18 @@ static void dsk3540_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
             *residual = count - num;
             *unitstat = CSW_CE | CSW_DE;
 
-            /* Deleted-Data Address Mark handling */
+            /* Deleted-Data Address Mark handling:                     */
+            /* Real IBM 3540 hardware (GA21-9182, MVS IGE0002C &       */
+            /* IEBDISKT) never raises Unit Exception (0x01) on Read    */
+            /* Data (0x06); it transfers the 128-byte record and       */
+            /* signals Unit Check (0E00) with SNS0=08 (Data Check)     */
+            /* and SNS1=08 (Special Record / Deleted Data Transferred) */
             if ((ctx->ddam[sidx] & DSK3540_SECFLG_DDAM) &&
                 code != CCW3540_READ_DATA_DEL)
             {
-                dsk3540_set_sense( ctx, 0x00, DSK3540_SNS1_DELDATA );
-                *unitstat |= CSW_UX;
+                dsk3540_set_sense( ctx, DSK3540_SNS0_DATACK,
+                                   DSK3540_SNS1_SPECREC );
+                *unitstat |= CSW_UC;
             }
 
             dsk3540_advance_sector( ctx );

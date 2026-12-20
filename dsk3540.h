@@ -96,7 +96,8 @@ typedef enum _DSK3540_FMT
 /* Sense Byte 1 Bit Definitions (3540 Device-Specific Indicators)    */
 /*-------------------------------------------------------------------*/
 #define DSK3540_SNS1_WRTPROT    0x80    /* Write Protected / File Pr */
-#define DSK3540_SNS1_DELDATA    0x40    /* Deleted Data Record       */
+#define DSK3540_SNS1_SPECREC    0x08    /* Special / Deleted Rec Xfr */
+#define DSK3540_SNS1_DELDATA    0x08    /* Alias for SPECREC (IOBS1B4) */
 #define DSK3540_SNS1_NO_REC     0x08    /* No Record Found / ID Chk  */
 #define DSK3540_SNS1_END_CYL    0x04    /* End of Cylinder / Track   */
 #define DSK3540_SNS1_HOPPER_EMP 0x02    /* Input Hopper Empty        */
