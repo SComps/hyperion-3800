@@ -178,3 +178,4 @@ detach 001C                                       # Flush image and detach drive
 - **IBM 3800-1 TK5 Configuration Guide**: [3800/mvs38j_tk5_3800_config_guide.md](3800/mvs38j_tk5_3800_config_guide.md)
 - **IBM 3540 TK5 Guide**: [3540/mvs38j_tk5_3540_guide.md](3540/mvs38j_tk5_3540_guide.md)
 - **IBM 3540 Hardware Reference**: [3540/ibm_3540_reference.md](3540/ibm_3540_reference.md)
+- **`.d3540` File Format Specification (`H3540DSK` v1)**: [3540/d3540_file_format_spec.md](3540/d3540_file_format_spec.md)
