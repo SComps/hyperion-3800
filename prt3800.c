@@ -886,10 +886,17 @@ static void prt3800_execute_ccw( DEVBLK *dev, BYTE code, BYTE flags,
         /* 3800-1 Subsystem Control & Load Commands                  */
         /*-----------------------------------------------------------*/
         case CCW3800_EOT:
-            if (ctx->is_dir_mode)
-                prt3800_pdf_finish_job( ctx );
-            else if (ctx->page_dirty)
+            if (ctx->page_dirty)
                 prt3800_pdf_flush_page( ctx );
+            /*
+             * Keep multi-SYSOUT JES2 jobs together in a single PDF across
+             * mid-job End of Transmission (EOT) boundaries; close the PDF
+             * once the END banner has been printed (or immediately for
+             * non-bannered / raw jobs where meta_found == 0).
+             */
+            if (ctx->is_dir_mode &&
+                (!ctx->pdf.meta_found || ctx->pdf.end_banner_seen))
+                prt3800_pdf_finish_job( ctx );
             *residual = count;
             *unitstat = CSW_CE | CSW_DE;
             break;
